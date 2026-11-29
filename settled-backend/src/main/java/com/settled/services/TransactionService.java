@@ -13,13 +13,17 @@ import com.settled.models.responses.TransactionDetailResponse;
 import com.settled.models.responses.TransactionResponse;
 import com.settled.repositories.PostingRepository;
 import com.settled.repositories.TransactionRepository;
+import com.settled.repositories.specifications.TransactionSpecification;
 import com.settled.utils.MapperUtil;
 import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -105,10 +109,11 @@ public class TransactionService {
         return MapperUtil.toTransactionDetailResponse(transaction, postings);
     }
 
-    public List<TransactionResponse> listByStatus(TransactionStatus status) {
-        return status == null
-                ? MapperUtil.toTransactionResponseList(transactionRepository.findAll())
-                : MapperUtil.toTransactionResponseList(transactionRepository.findByStatus(status));
+    public Page<TransactionResponse> list(
+            TransactionStatus status, Instant postedFrom, Instant postedTo, String referencePrefix, Pageable pageable) {
+        return transactionRepository
+                .findAll(TransactionSpecification.withFilters(status, postedFrom, postedTo, referencePrefix), pageable)
+                .map(MapperUtil::toTransactionResponse);
     }
 
     private BigDecimal sumByDirection(List<Posting> postings, PostingDirection direction) {

@@ -1,10 +1,14 @@
 package com.settled.controllers;
 
+import com.settled.constants.SortFields;
 import com.settled.enums.AccountStatus;
+import com.settled.enums.AccountType;
+import com.settled.models.PaginationInfo;
 import com.settled.models.ResponseWrapper;
 import com.settled.models.requests.CreateAccountRequest;
 import com.settled.models.responses.AccountResponse;
 import com.settled.services.AccountService;
+import com.settled.utils.PageRequests;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -15,6 +19,8 @@ import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -78,13 +84,27 @@ public class AccountController {
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "List accounts")
-    @ApiResponse(responseCode = "200", description = "List of accounts")
-    public ResponseEntity<ResponseWrapper<List<AccountResponse>>> listAccountsByStatus(
+    @ApiResponse(responseCode = "200", description = "Page of accounts")
+    @ApiResponse(responseCode = "400", description = "Invalid page, size, sort or filter value")
+    public ResponseEntity<ResponseWrapper<List<AccountResponse>>> listAccounts(
             @Parameter(description = "Filter by account status", schema = @Schema(enumAsRef = true))
                     @RequestParam(required = false)
-                    AccountStatus status) {
-        List<AccountResponse> data = accountService.listByStatus(status);
-        return new ResponseEntity<>(ResponseWrapper.success(HttpStatus.OK.value(), data), HttpStatus.OK);
+                    AccountStatus status,
+            @Parameter(description = "Filter by account type", schema = @Schema(enumAsRef = true))
+                    @RequestParam(required = false)
+                    AccountType type,
+            @Parameter(description = "Filter by code prefix") @RequestParam(required = false) String code,
+            @Parameter(description = "Page number, starting at 0") @RequestParam(required = false) Integer page,
+            @Parameter(description = "Page size, 1 to 100 (default 20)") @RequestParam(required = false) Integer size,
+            @Parameter(description = "Sort as field,direction. Fields: code, name, type, status, createdAt")
+                    @RequestParam(required = false)
+                    String sort) {
+        Pageable pageable =
+                PageRequests.of(page, size, sort, SortFields.ACCOUNT_SORT_FIELDS, SortFields.ACCOUNT_DEFAULT_SORT);
+        Page<AccountResponse> result = accountService.list(status, type, code, pageable);
+        return new ResponseEntity<>(
+                ResponseWrapper.success(HttpStatus.OK.value(), result.getContent(), PaginationInfo.from(result)),
+                HttpStatus.OK);
     }
 
     @PutMapping(value = "/{id}/archive", produces = MediaType.APPLICATION_JSON_VALUE)

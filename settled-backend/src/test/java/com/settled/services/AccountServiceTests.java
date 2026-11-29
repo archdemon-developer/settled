@@ -3,6 +3,7 @@ package com.settled.services;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -22,9 +23,15 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 
 @ExtendWith(MockitoExtension.class)
 public class AccountServiceTests {
@@ -160,41 +167,8 @@ public class AccountServiceTests {
     }
 
     @Test
-    public void testGetAccountsList_emptyStatus() {
-        List<Account> accounts = List.of(
-                Account.builder()
-                        .id(UUID.randomUUID())
-                        .code("CODE123")
-                        .name("ACC123")
-                        .status(AccountStatus.ACTIVE)
-                        .type(AccountType.SAVINGS)
-                        .build(),
-                Account.builder()
-                        .id(UUID.randomUUID())
-                        .code("CODE456")
-                        .name("ACC456")
-                        .status(AccountStatus.ARCHIVED)
-                        .type(AccountType.CHECKING)
-                        .build());
-
-        when(accountRepository.findAll()).thenReturn(accounts);
-        List<AccountResponse> accountResponses = accountService.listByStatus(null);
-
-        assertNotNull(accountResponses);
-        assertEquals(accounts.size(), accountResponses.size());
-        assertEquals(accounts.get(0).getCode(), accountResponses.get(0).getCode());
-        assertEquals(accounts.get(1).getCode(), accountResponses.get(1).getCode());
-        assertEquals(accounts.get(0).getStatus(), accountResponses.get(0).getStatus());
-        assertEquals(accounts.get(1).getStatus(), accountResponses.get(1).getStatus());
-        assertEquals(accounts.get(0).getName(), accountResponses.get(0).getName());
-        assertEquals(accounts.get(1).getName(), accountResponses.get(1).getName());
-        assertEquals(accounts.get(0).getType(), accountResponses.get(0).getType());
-        assertEquals(accounts.get(1).getType(), accountResponses.get(1).getType());
-        verify(accountRepository, times(1)).findAll();
-    }
-
-    @Test
-    public void testGetAccountsList_withStatus() {
+    public void testList_mapsPageToResponses() {
+        Pageable pageable = PageRequest.of(0, 20);
         List<Account> accounts = List.of(
                 Account.builder()
                         .id(UUID.randomUUID())
@@ -211,20 +185,15 @@ public class AccountServiceTests {
                         .type(AccountType.CHECKING)
                         .build());
 
-        when(accountRepository.findByStatus(AccountStatus.ACTIVE)).thenReturn(accounts);
-        List<AccountResponse> accountResponses = accountService.listByStatus(AccountStatus.ACTIVE);
+        when(accountRepository.findAll(ArgumentMatchers.<Specification<Account>>any(), eq(pageable)))
+                .thenReturn(new PageImpl<>(accounts, pageable, accounts.size()));
 
-        assertNotNull(accountResponses);
-        assertEquals(accounts.size(), accountResponses.size());
-        assertEquals(accounts.get(0).getCode(), accountResponses.get(0).getCode());
-        assertEquals(accounts.get(0).getStatus(), accountResponses.get(0).getStatus());
-        assertEquals(accounts.get(0).getName(), accountResponses.get(0).getName());
-        assertEquals(accounts.get(0).getType(), accountResponses.get(0).getType());
-        assertEquals(accounts.get(1).getCode(), accountResponses.get(1).getCode());
-        assertEquals(accounts.get(1).getStatus(), accountResponses.get(1).getStatus());
-        assertEquals(accounts.get(1).getName(), accountResponses.get(1).getName());
-        assertEquals(accounts.get(1).getType(), accountResponses.get(1).getType());
-        verify(accountRepository, times(1)).findByStatus(AccountStatus.ACTIVE);
+        Page<AccountResponse> result = accountService.list(null, null, null, pageable);
+
+        assertEquals(2, result.getTotalElements());
+        assertEquals("CODE123", result.getContent().get(0).getCode());
+        assertEquals(AccountType.CHECKING, result.getContent().get(1).getType());
+        verify(accountRepository).findAll(ArgumentMatchers.<Specification<Account>>any(), eq(pageable));
     }
 
     @Test

@@ -1,8 +1,13 @@
 package com.settled.controllers;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -25,8 +30,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -86,6 +98,81 @@ class TransactionControllerTests {
     }
 
     @Test
+    void shouldListTransactionsWithPaginationInfoAndDefaultSort() throws Exception {
+        Instant now = Instant.now();
+        List<TransactionResponse> responses = List.of(TransactionResponse.builder()
+                .id(UUID.randomUUID())
+                .reference("TXN001")
+                .status(TransactionStatus.DRAFT)
+                .postedAt(now)
+                .createdAt(now)
+                .build());
+
+        when(transactionService.list(isNull(), isNull(), isNull(), isNull(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(responses, PageRequest.of(0, 20), 45));
+
+        mockMvc.perform(get("/api/v1/transactions").contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].reference").value("TXN001"))
+                .andExpect(jsonPath("$.paginationInfo.totalElements").value(45))
+                .andExpect(jsonPath("$.paginationInfo.totalPages").value(3))
+                .andExpect(jsonPath("$.paginationInfo.page").value(0))
+                .andExpect(jsonPath("$.paginationInfo.pageSize").value(20));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(transactionService).list(isNull(), isNull(), isNull(), isNull(), captor.capture());
+        assertEquals(
+                Sort.Direction.DESC,
+                captor.getValue().getSort().getOrderFor("postedAt").getDirection());
+        assertNotNull(captor.getValue().getSort().getOrderFor("id"));
+    }
+
+    @Test
+    void shouldPassFiltersAndPagingToService() throws Exception {
+        when(transactionService.list(any(), any(), any(), any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        mockMvc.perform(get("/api/v1/transactions?status=DRAFT&postedFrom=2026-11-01T00:00:00Z"
+                        + "&postedTo=2026-11-30T23:59:59Z&reference=TXN&page=2&size=10&sort=reference,asc"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(transactionService)
+                .list(
+                        eq(TransactionStatus.DRAFT),
+                        eq(Instant.parse("2026-11-01T00:00:00Z")),
+                        eq(Instant.parse("2026-11-30T23:59:59Z")),
+                        eq("TXN"),
+                        captor.capture());
+        assertEquals(2, captor.getValue().getPageNumber());
+        assertEquals(10, captor.getValue().getPageSize());
+        assertEquals(
+                Sort.Direction.ASC,
+                captor.getValue().getSort().getOrderFor("reference").getDirection());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "size=0|size",
+                "size=101|size",
+                "page=-1|page",
+                "sort=bogus|sort",
+                "status=BOGUS|status",
+                "postedFrom=banana|postedFrom",
+                "postedTo=2026-11-01|postedTo"
+            })
+    void shouldRejectInvalidListParams(String query, String field) throws Exception {
+        mockMvc.perform(get("/api/v1/transactions?" + query))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.errorCode").value("VAL_003"))
+                .andExpect(jsonPath("$.error.field").value(field));
+
+        verifyNoInteractions(transactionService);
+    }
+
+    @Test
     void shouldGetTransaction() throws Exception {
         UUID txnId = UUID.randomUUID();
         Instant now = Instant.now();
@@ -119,42 +206,6 @@ class TransactionControllerTests {
                 .andExpect(jsonPath("$.data.postings.length()").value(1));
 
         verify(transactionService).getById(txnId);
-    }
-
-    @Test
-    void shouldListTransactions() throws Exception {
-        UUID txnId1 = UUID.randomUUID();
-        UUID txnId2 = UUID.randomUUID();
-        Instant now = Instant.now();
-
-        List<TransactionResponse> responses = List.of(
-                TransactionResponse.builder()
-                        .id(txnId1)
-                        .reference("TXN001")
-                        .status(TransactionStatus.DRAFT)
-                        .postedAt(now)
-                        .createdAt(now)
-                        .build(),
-                TransactionResponse.builder()
-                        .id(txnId2)
-                        .reference("TXN002")
-                        .status(TransactionStatus.POSTED)
-                        .postedAt(now)
-                        .createdAt(now)
-                        .build());
-
-        when(transactionService.listByStatus(TransactionStatus.DRAFT)).thenReturn(List.of(responses.getFirst()));
-
-        mockMvc.perform(get("/api/v1/transactions?status=DRAFT").contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.length()").value(1))
-                .andExpect(jsonPath("$.data[0].reference").value("TXN001"))
-                .andExpect(jsonPath("$.data[0].status").value("DRAFT"))
-                .andExpect(jsonPath("$.requestId").exists());
-
-        verify(transactionService).listByStatus(TransactionStatus.DRAFT);
     }
 
     @Test

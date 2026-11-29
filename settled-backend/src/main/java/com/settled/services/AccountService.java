@@ -1,6 +1,7 @@
 package com.settled.services;
 
 import com.settled.enums.AccountStatus;
+import com.settled.enums.AccountType;
 import com.settled.enums.ErrorCode;
 import com.settled.exceptions.DuplicateResourceException;
 import com.settled.exceptions.ResourceNotFoundException;
@@ -8,11 +9,13 @@ import com.settled.models.entities.Account;
 import com.settled.models.requests.CreateAccountRequest;
 import com.settled.models.responses.AccountResponse;
 import com.settled.repositories.AccountRepository;
+import com.settled.repositories.specifications.AccountSpecification;
 import com.settled.utils.MapperUtil;
 import jakarta.transaction.Transactional;
-import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -42,6 +45,13 @@ public class AccountService {
         return MapperUtil.toAccountResponse(saved);
     }
 
+    public Page<AccountResponse> list(
+            AccountStatus accountStatus, AccountType type, String codePrefix, Pageable pageable) {
+        return accountRepository
+                .findAll(AccountSpecification.withFilters(accountStatus, type, codePrefix), pageable)
+                .map(MapperUtil::toAccountResponse);
+    }
+
     public AccountResponse getById(UUID id) {
         return MapperUtil.toAccountResponse(findAccountOrThrow(id));
     }
@@ -52,12 +62,6 @@ public class AccountService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         ErrorCode.ACCOUNT_NOT_FOUND, String.format("Account with code '%s' not found", code), "code"));
         return MapperUtil.toAccountResponse(account);
-    }
-
-    public List<AccountResponse> listByStatus(AccountStatus status) {
-        return status == null
-                ? MapperUtil.toAccountResponseList(accountRepository.findAll())
-                : MapperUtil.toAccountResponseList(accountRepository.findByStatus(status));
     }
 
     @Transactional
