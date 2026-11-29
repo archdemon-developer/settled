@@ -1,0 +1,21 @@
+meta {
+  name: Invalid status
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/transactions?status=BOGUS
+  body: none
+  auth: none
+}
+
+params:query {
+  status: BOGUS
+}
+
+tests {
+  test("400", function () { expect(res.status).to.equal(400); });
+  test("VAL_003", function () { expect(res.body.error.errorCode).to.equal("VAL_003"); });
+  test("field is status", function () { expect(res.body.error.field).to.equal("status"); });
+}

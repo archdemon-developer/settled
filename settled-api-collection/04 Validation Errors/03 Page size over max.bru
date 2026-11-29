@@ -1,0 +1,21 @@
+meta {
+  name: Page size over max
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/accounts?size=101
+  body: none
+  auth: none
+}
+
+params:query {
+  size: 101
+}
+
+tests {
+  test("400", function () { expect(res.status).to.equal(400); });
+  test("VAL_003", function () { expect(res.body.error.errorCode).to.equal("VAL_003"); });
+  test("field is size", function () { expect(res.body.error.field).to.equal("size"); });
+}

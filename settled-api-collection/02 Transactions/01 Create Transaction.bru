@@ -1,0 +1,39 @@
+meta {
+  name: Create Transaction
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/transactions
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "reference": "{{txnRef}}",
+    "description": "Scratch transaction",
+    "postedAt": "{{postedAt}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("txnRef", "TXN-" + Date.now());
+  bru.setVar("postedAt", new Date().toISOString());
+}
+
+script:post-response {
+  if (res.status === 201) {
+    bru.setVar("scratchTxnId", res.body.data.id);
+  }
+}
+
+tests {
+  test("201 Created", function () { expect(res.status).to.equal(201); });
+  test("starts as DRAFT", function () { expect(res.body.data.status).to.equal("DRAFT"); });
+}
+
+docs {
+  Creates a throwaway DRAFT transaction with a unique reference, posted now, and stores its id in `scratchTxnId` (used by Add Posting and Post Transaction).
+}

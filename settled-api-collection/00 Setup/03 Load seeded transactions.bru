@@ -1,0 +1,42 @@
+meta {
+  name: Load seeded transactions
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/transactions?reference=SEED-&size=100
+  body: none
+  auth: none
+}
+
+params:query {
+  reference: SEED-
+  size: 100
+}
+
+script:post-response {
+  const byRef = {};
+  for (const t of res.body.data) { byRef[t.reference] = t.id; }
+  const pick = (envName, varName) => {
+    const id = byRef[bru.getEnvVar(envName)];
+    if (id) { bru.setVar(varName, id); }
+  };
+  pick("seedPostedRef", "txnId");
+  pick("seedDraftRef", "draftTxnId");
+  pick("seedUnbalancedRef", "unbalancedTxnId");
+}
+
+tests {
+  test("200 OK", function () { expect(res.status).to.equal(200); });
+  test("seeded posted transaction found", function () {
+    expect(bru.getVar("txnId"), "run: node scripts/seed-dev-data.mjs").to.be.a("string");
+  });
+  test("seeded draft transaction found", function () { expect(bru.getVar("draftTxnId")).to.be.a("string"); });
+  test("seeded unbalanced draft found", function () { expect(bru.getVar("unbalancedTxnId")).to.be.a("string"); });
+}
+
+docs {
+  Looks up the seeded transactions by reference and stores:
+  `txnId` (a POSTED one), `draftTxnId` (balanced draft), `unbalancedTxnId` (one-sided draft).
+}

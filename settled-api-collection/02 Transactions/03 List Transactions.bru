@@ -1,0 +1,36 @@
+meta {
+  name: List Transactions
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/transactions?page=0&size=20&sort=postedAt,desc
+  body: none
+  auth: none
+}
+
+params:query {
+  page: 0
+  size: 20
+  sort: postedAt,desc
+  ~status: POSTED
+  ~postedFrom: 2026-01-01T00:00:00Z
+  ~postedTo: 2026-12-31T23:59:59Z
+  ~reference: TXN-
+}
+
+tests {
+  test("200 OK", function () { expect(res.status).to.equal(200); });
+  test("data is a list", function () { expect(res.body.data).to.be.an("array"); });
+  test("paginationInfo present", function () {
+    expect(res.body.paginationInfo).to.have.all.keys("totalElements", "totalPages", "page", "pageSize");
+  });
+}
+
+docs {
+  Params: `page` (0-based), `size` (default 20, max 100), `sort=field[,asc|desc]`
+  (reference, status, postedAt, createdAt; default postedAt,desc).
+  Filters: `status`, `postedFrom` / `postedTo` (ISO-8601 instants, both inclusive), `reference` (prefix).
+  Disabled params are examples; tick them to use them.
+}
