@@ -1,0 +1,22 @@
+meta {
+  name: Find it in the POSTED list
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/v1/transactions?status=POSTED&reference=FLOW-{{flowRun}}
+  body: none
+  auth: none
+}
+
+params:query {
+  status: POSTED
+  reference: FLOW-{{flowRun}}
+}
+
+tests {
+  test("200 OK", function () { expect(res.status).to.equal(200); });
+  test("exactly one match", function () { expect(res.body.data.length).to.equal(1); });
+  test("it is ours", function () { expect(res.body.data[0].id).to.equal(bru.getVar("flowTxnId")); });
+}

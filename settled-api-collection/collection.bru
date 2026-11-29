@@ -1,0 +1,13 @@
+headers {
+  Accept: application/json
+}
+
+docs {
+  Settled API collection.
+
+  1. Start the stack (`docker compose up -d`; the `seed` service loads the dummy data) and pick the `local` environment.
+  2. Run the `00 Setup` folder with the Runner. It checks health and loads the seeded ids into
+     variables (accountId, txnId, ...). Do this once per Bruno session.
+  3. Everything else now works. Requests that change data use `scratch*` ids from the Create
+     requests, so they never touch seeded data.
+}

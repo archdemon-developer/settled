@@ -1,7 +1,12 @@
 package com.settled.controllers;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -21,8 +26,15 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -129,41 +141,8 @@ public class AccountControllerTests {
     }
 
     @Test
-    void shouldListAllAccounts() throws Exception {
-        List<AccountResponse> accounts = List.of(
-                AccountResponse.builder()
-                        .id(UUID.randomUUID())
-                        .code("ACC001")
-                        .name("Cash")
-                        .type(AccountType.SAVINGS)
-                        .status(AccountStatus.ACTIVE)
-                        .createdAt(Instant.now())
-                        .build(),
-                AccountResponse.builder()
-                        .id(UUID.randomUUID())
-                        .code("ACC002")
-                        .name("Bank")
-                        .type(AccountType.CHECKING)
-                        .status(AccountStatus.ACTIVE)
-                        .createdAt(Instant.now())
-                        .build());
-
-        when(accountService.listByStatus(null)).thenReturn(accounts);
-
-        mockMvc.perform(get("/api/v1/accounts").contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.length()").value(2))
-                .andExpect(jsonPath("$.data[0].code").value("ACC001"))
-                .andExpect(jsonPath("$.data[1].code").value("ACC002"))
-                .andExpect(jsonPath("$.requestId").exists());
-
-        verify(accountService).listByStatus(null);
-    }
-
-    @Test
-    void shouldListAccountsByStatus() throws Exception {
+    void shouldListAccountsWithPaginationInfo() throws Exception {
+        Pageable pageable = PageRequest.of(0, 20);
         List<AccountResponse> accounts = List.of(AccountResponse.builder()
                 .id(UUID.randomUUID())
                 .code("ACC001")
@@ -173,18 +152,47 @@ public class AccountControllerTests {
                 .createdAt(Instant.now())
                 .build());
 
-        when(accountService.listByStatus(AccountStatus.ACTIVE)).thenReturn(accounts);
+        when(accountService.list(isNull(), isNull(), isNull(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(accounts, pageable, 45));
 
-        mockMvc.perform(get("/api/v1/accounts?status=ACTIVE").contentType(MediaType.APPLICATION_JSON))
+        mockMvc.perform(get("/api/v1/accounts").contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.data[0].code").value("ACC001"))
-                .andExpect(jsonPath("$.data[0].status").value("ACTIVE"))
-                .andExpect(jsonPath("$.requestId").exists());
+                .andExpect(jsonPath("$.paginationInfo.page").value(0))
+                .andExpect(jsonPath("$.paginationInfo.pageSize").value(20))
+                .andExpect(jsonPath("$.paginationInfo.totalElements").value(45))
+                .andExpect(jsonPath("$.paginationInfo.totalPages").value(3));
+    }
 
-        verify(accountService).listByStatus(AccountStatus.ACTIVE);
+    @Test
+    void shouldPassFiltersAndPagingToService() throws Exception {
+        when(accountService.list(any(), any(), any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
+
+        mockMvc.perform(get("/api/v1/accounts?status=ACTIVE&type=SAVINGS&code=CHK&page=1&size=5&sort=name,desc"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(accountService).list(eq(AccountStatus.ACTIVE), eq(AccountType.SAVINGS), eq("CHK"), captor.capture());
+
+        Pageable pageable = captor.getValue();
+        assertEquals(1, pageable.getPageNumber());
+        assertEquals(5, pageable.getPageSize());
+        assertEquals(Sort.Direction.DESC, pageable.getSort().getOrderFor("name").getDirection());
+        assertNotNull(pageable.getSort().getOrderFor("id")); // tiebreaker
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {"size=0|size", "size=101|size", "page=-1|page", "sort=bogus|sort", "sort=name,sideways|sort"})
+    void shouldRejectInvalidPagingParams(String query, String field) throws Exception {
+        mockMvc.perform(get("/api/v1/accounts?" + query))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.errorCode").value("VAL_003"))
+                .andExpect(jsonPath("$.error.field").value(field));
+
+        verifyNoInteractions(accountService);
     }
 
     @Test

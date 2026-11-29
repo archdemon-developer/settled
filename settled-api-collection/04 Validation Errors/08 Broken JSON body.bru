@@ -1,0 +1,20 @@
+meta {
+  name: Broken JSON body
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/api/v1/accounts
+  body: json
+  auth: none
+}
+
+body:json {
+  {"code":
+}
+
+tests {
+  test("400", function () { expect(res.status).to.equal(400); });
+  test("VAL_002", function () { expect(res.body.error.errorCode).to.equal("VAL_002"); });
+}

@@ -1,0 +1,35 @@
+package com.settled.repositories.specifications;
+
+import com.settled.enums.TransactionStatus;
+import com.settled.models.entities.Transaction;
+import com.settled.utils.QueryUtil;
+import jakarta.persistence.criteria.Predicate;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.data.jpa.domain.Specification;
+
+public final class TransactionSpecification {
+    private TransactionSpecification() {}
+
+    public static Specification<Transaction> withFilters(
+            TransactionStatus status, Instant postedFrom, Instant postedTo, String referencePrefix) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (postedFrom != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.<Instant>get("postedAt"), postedFrom));
+            }
+            if (postedTo != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.<Instant>get("postedAt"), postedTo));
+            }
+            if (referencePrefix != null && !referencePrefix.isBlank()) {
+                predicates.add(
+                        cb.like(root.get("reference"), QueryUtil.escapeLike(referencePrefix.trim()) + "%", '\\'));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+    }
+}

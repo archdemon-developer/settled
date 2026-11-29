@@ -1,0 +1,28 @@
+meta {
+  name: Create transaction
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/transactions
+  body: json
+  auth: none
+}
+
+body:json {
+  { "reference": "FLOW-{{flowRun}}", "description": "Happy path", "postedAt": "{{flowPostedAt}}" }
+}
+
+script:pre-request {
+  bru.setVar("flowPostedAt", new Date().toISOString());
+}
+
+script:post-response {
+  bru.setVar("flowTxnId", res.body.data.id);
+}
+
+tests {
+  test("201 Created", function () { expect(res.status).to.equal(201); });
+  test("DRAFT", function () { expect(res.body.data.status).to.equal("DRAFT"); });
+}

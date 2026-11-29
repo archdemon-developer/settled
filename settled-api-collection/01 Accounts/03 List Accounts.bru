@@ -1,0 +1,35 @@
+meta {
+  name: List Accounts
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/accounts?page=0&size=20&sort=code,asc&status=ACTIVE&type=CHECKING
+  body: none
+  auth: none
+}
+
+params:query {
+  page: 0
+  size: 20
+  sort: code,asc
+  status: ACTIVE
+  type: CHECKING
+  ~code: ACC
+}
+
+tests {
+  test("200 OK", function () { expect(res.status).to.equal(200); });
+  test("data is a list", function () { expect(res.body.data).to.be.an("array"); });
+  test("paginationInfo present", function () {
+    const p = res.body.paginationInfo;
+    expect(p).to.have.all.keys("totalElements", "totalPages", "page", "pageSize");
+  });
+}
+
+docs {
+  Params: `page` (0-based), `size` (default 20, max 100), `sort=field[,asc|desc]`
+  (code, name, type, status, createdAt). Filters: `status`, `type`, `code` (prefix).
+  Disabled params are examples; tick them to use them.
+}

@@ -451,6 +451,189 @@ public class LedgerFlowIntegrationTests {
                 .isEqualTo("100.0000");
     }
 
+    @Test
+    public void testListAccounts_paginatesWithStableOrder() {
+        for (int i = 1; i <= 5; i++) {
+            createAccount(String.format("ACC%03d", i), "CHECKING");
+        }
+
+        client.get()
+                .uri("/api/v1/accounts?size=2&page=0")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.data[*].code")
+                .isEqualTo(List.of("ACC001", "ACC002"))
+                .jsonPath("$.paginationInfo.totalElements")
+                .isEqualTo(5)
+                .jsonPath("$.paginationInfo.totalPages")
+                .isEqualTo(3)
+                .jsonPath("$.paginationInfo.page")
+                .isEqualTo(0)
+                .jsonPath("$.paginationInfo.pageSize")
+                .isEqualTo(2);
+
+        client.get()
+                .uri("/api/v1/accounts?size=2&page=1")
+                .exchange()
+                .expectBody()
+                .jsonPath("$.data[*].code")
+                .isEqualTo(List.of("ACC003", "ACC004"));
+
+        client.get()
+                .uri("/api/v1/accounts?size=2&page=2")
+                .exchange()
+                .expectBody()
+                .jsonPath("$.data[*].code")
+                .isEqualTo(List.of("ACC005"));
+    }
+
+    @Test
+    public void testListAccounts_sortsByRequestedField() {
+        createAccount("ACC001", "CHECKING");
+        createAccount("ACC002", "CHECKING");
+
+        client.get()
+                .uri("/api/v1/accounts?sort=code,desc")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.data[*].code")
+                .isEqualTo(List.of("ACC002", "ACC001"));
+    }
+
+    @Test
+    public void testListAccounts_filtersCombine() {
+        createAccount("CHK001", "CHECKING");
+        String chk002 = createAccount("CHK002", "SAVINGS");
+        createAccount("SAV001", "SAVINGS");
+
+        client.put()
+                .uri("/api/v1/accounts/{id}/archive", chk002)
+                .exchange()
+                .expectStatus()
+                .isOk();
+
+        assertCodes("?type=SAVINGS", List.of("CHK002", "SAV001"));
+        assertCodes("?type=SAVINGS&status=ACTIVE", List.of("SAV001"));
+        assertCodes("?code=CHK", List.of("CHK001", "CHK002"));
+        assertCodes("?code=CHK&type=SAVINGS&status=ARCHIVED", List.of("CHK002"));
+    }
+
+    @Test
+    public void testListTransactions_paginatesNewestFirstWithStableOrder() {
+        for (int i = 1; i <= 5; i++) {
+            createTransaction("TXN00" + i, "2026-11-0" + i + "T00:00:00.000Z");
+        }
+
+        client.get()
+                .uri("/api/v1/transactions?size=2&page=0")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.data[*].reference")
+                .isEqualTo(List.of("TXN005", "TXN004"))
+                .jsonPath("$.paginationInfo.totalElements")
+                .isEqualTo(5)
+                .jsonPath("$.paginationInfo.totalPages")
+                .isEqualTo(3);
+
+        assertReferences("?size=2&page=1", List.of("TXN003", "TXN002"));
+        assertReferences("?size=2&page=2", List.of("TXN001"));
+    }
+
+    @Test
+    public void testListTransactions_sortsByRequestedField() {
+        createTransaction("TXN001", "2026-11-01T00:00:00.000Z");
+        createTransaction("TXN002", "2026-11-02T00:00:00.000Z");
+
+        assertReferences("?sort=reference,asc", List.of("TXN001", "TXN002"));
+    }
+
+    @Test
+    public void testListTransactions_statusFilterSeparatesPostedFromDraft() {
+        String checking = createAccount("CHK001", "CHECKING");
+        String savings = createAccount("SAV001", "SAVINGS");
+        String posted = createBalancedTransaction(checking, savings); // reference TXN001
+        post(posted);
+        createTransaction("TXN-DRAFT", "2026-11-01T00:00:00.000Z");
+
+        assertReferences("?status=POSTED", List.of("TXN001"));
+        assertReferences("?status=DRAFT", List.of("TXN-DRAFT"));
+    }
+
+    @Test
+    public void testListTransactions_filtersCombine() {
+        createTransaction("TXN-A1", "2026-11-01T00:00:00.000Z");
+        createTransaction("TXN-A2", "2026-11-10T00:00:00.000Z");
+        createTransaction("TXN-B1", "2026-11-20T00:00:00.000Z");
+
+        // date range is inclusive at both ends; results are newest first
+        assertReferences(
+                "?postedFrom=2026-11-05T00:00:00.000Z&postedTo=2026-11-20T00:00:00.000Z", List.of("TXN-B1", "TXN-A2"));
+        assertReferences("?reference=TXN-A", List.of("TXN-A2", "TXN-A1"));
+        assertReferences("?reference=TXN-A&postedFrom=2026-11-05T00:00:00.000Z", List.of("TXN-A2"));
+        assertReferences("?status=DRAFT", List.of("TXN-B1", "TXN-A2", "TXN-A1"));
+        assertReferences("?status=POSTED", List.of());
+    }
+
+    @Test
+    public void testListTransactions_referencePrefixTreatsWildcardsAsLiterals() {
+        createTransaction("TXN-A1", "2026-11-01T00:00:00.000Z");
+
+        assertReferences("?reference=TXN_", List.of()); // '_' must not match '-'
+        assertReferences("?reference=%25", List.of()); // '%' must not match everything
+    }
+
+    private String createTransaction(String reference, String postedAt) {
+        Map<?, ?> body = client.post()
+                .uri("/api/v1/transactions")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("reference", reference, "description", "test", "postedAt", postedAt))
+                .exchange()
+                .expectStatus()
+                .isCreated()
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody();
+        return (String) ((Map<?, ?>) body.get("data")).get("id");
+    }
+
+    private void assertReferences(String query, List<String> expected) {
+        var body = client.get()
+                .uri("/api/v1/transactions" + query)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody();
+        if (expected.isEmpty()) {
+            body.jsonPath("$.data.length()").isEqualTo(0);
+        } else {
+            body.jsonPath("$.data[*].reference").isEqualTo(expected);
+        }
+    }
+
+    @Test
+    public void testListAccounts_codePrefixTreatsPercentAsLiteral() {
+        createAccount("CHK001", "CHECKING");
+
+        assertCodes("?code=%25", List.of());
+    }
+
+    private void assertCodes(String query, List<String> expected) {
+        client.get()
+                .uri("/api/v1/accounts" + query)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.data[*].code")
+                .isEqualTo(expected);
+    }
+
     private String createBalancedTransaction(String debitAccountId, String creditAccountId) {
         String transactionId = createTransaction();
         addPosting(transactionId, debitAccountId, "100.00", "DEBIT");

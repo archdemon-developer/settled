@@ -1,0 +1,16 @@
+meta {
+  name: Post again is rejected
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/api/v1/transactions/{{flowTxnId}}/post
+  body: none
+  auth: none
+}
+
+tests {
+  test("409 Conflict", function () { expect(res.status).to.equal(409); });
+  test("TXN_002", function () { expect(res.body.error.errorCode).to.equal("TXN_002"); });
+}

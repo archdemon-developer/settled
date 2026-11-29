@@ -1,0 +1,30 @@
+meta {
+  name: Create checking account
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/accounts
+  body: json
+  auth: none
+}
+
+body:json {
+  { "code": "{{flowChecking}}", "name": "Flow checking", "type": "CHECKING" }
+}
+
+script:pre-request {
+  const run = Date.now();
+  bru.setVar("flowRun", run);
+  bru.setVar("flowChecking", "CHK-" + run);
+  bru.setVar("flowSavings", "SAV-" + run);
+}
+
+script:post-response {
+  bru.setVar("flowCheckingId", res.body.data.id);
+}
+
+tests {
+  test("201 Created", function () { expect(res.status).to.equal(201); });
+}

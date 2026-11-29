@@ -1,0 +1,17 @@
+meta {
+  name: Non-UUID account id
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/v1/accounts/not-a-uuid
+  body: none
+  auth: none
+}
+
+tests {
+  test("400", function () { expect(res.status).to.equal(400); });
+  test("VAL_003", function () { expect(res.body.error.errorCode).to.equal("VAL_003"); });
+  test("field is id", function () { expect(res.body.error.field).to.equal("id"); });
+}

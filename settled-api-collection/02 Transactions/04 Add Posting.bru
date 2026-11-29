@@ -1,0 +1,32 @@
+meta {
+  name: Add Posting
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v1/transactions/{{scratchTxnId}}/postings
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "accountId": "{{accountId}}",
+    "amount": "100.00",
+    "direction": "DEBIT"
+  }
+}
+
+script:pre-request {
+  if (!bru.getVar("scratchTxnId")) { throw new Error("Run 02 Transactions / Create Transaction first: this request only touches transactions the collection created, never seeded ones."); }
+  if (!bru.getVar("accountId")) { throw new Error("Run 00 Setup / Load seeded accounts first (needs the seed script to have run)."); }
+}
+
+tests {
+  test("201 Created", function () { expect(res.status).to.equal(201); });
+}
+
+docs {
+  Adds a posting to the throwaway transaction (`scratchTxnId`) against the seeded checking account (`accountId`). Change `direction` to CREDIT and `accountId` to `{{savingsAccountId}}` for the other side. Amounts are strings.
+}

@@ -25,7 +25,9 @@ A double-entry ledger as a service. Settled records transactions against account
 settled/
 ├── settled-backend/     Spring Boot service (controllers, services, repositories, Flyway migrations)
 ├── settled-ui/          Vue 3 single-page app, served by nginx in Docker
-├── docker-compose.yaml  Local stack: postgres, redis, backend, frontend
+├── bruno/               Bruno API collection for trying the endpoints
+├── scripts/             Development helpers (seed-dev-data.mjs)
+├── docker-compose.yaml  Local stack: postgres, redis, backend, seed, frontend
 ├── .github/             CI workflow and issue/PR templates
 ├── LICENSE
 └── README.md
@@ -162,6 +164,16 @@ Flyway applies the migrations in `settled-backend/src/main/resources/db/migratio
 docker compose down -v
 ```
 
+### 3. Dummy data
+
+A one-shot `seed` container starts once the backend is healthy, loads some dummy data through the public API (8 accounts of every type, 12 transactions: 10 posted, 2 drafts) and exits. It is safe to re-run, because anything that already exists is skipped. You can also run it by hand against a running stack:
+
+```bash
+node scripts/seed-dev-data.mjs
+```
+
+This is for local development only.
+
 ---
 
 ## How a transaction works
@@ -197,20 +209,68 @@ curl -X POST localhost:8080/api/v1/transactions/<txn-id>/post
 
 ### Endpoints
 
-| Method | Path                                 | Purpose                                            |
-| ------ | ------------------------------------ | -------------------------------------------------- |
-| POST   | `/api/v1/accounts`                   | Create an account                                  |
-| GET    | `/api/v1/accounts`                   | List accounts, optional `?status=ACTIVE\|ARCHIVED` |
-| GET    | `/api/v1/accounts/{id}`              | Get an account by id                               |
-| GET    | `/api/v1/accounts/code/{code}`       | Get an account by code                             |
-| PUT    | `/api/v1/accounts/{id}/archive`      | Archive an account                                 |
-| POST   | `/api/v1/transactions`               | Create a draft transaction                         |
-| GET    | `/api/v1/transactions`               | List transactions, optional `?status=`             |
-| GET    | `/api/v1/transactions/{id}`          | Get a transaction                                  |
-| POST   | `/api/v1/transactions/{id}/postings` | Add a posting to a draft transaction               |
-| POST   | `/api/v1/transactions/{id}/post`     | Post a balanced draft transaction                  |
+| Method | Path                                 | Purpose                                                                                 |
+| ------ | ------------------------------------ | --------------------------------------------------------------------------------------- |
+| POST   | `/api/v1/accounts`                   | Create an account                                                                       |
+| GET    | `/api/v1/accounts`                   | List accounts (paged, sortable; filter by `status`, `type`, `code` prefix)              |
+| GET    | `/api/v1/accounts/{id}`              | Get an account by id                                                                    |
+| GET    | `/api/v1/accounts/code/{code}`       | Get an account by code                                                                  |
+| PUT    | `/api/v1/accounts/{id}/archive`      | Archive an account                                                                      |
+| POST   | `/api/v1/transactions`               | Create a draft transaction                                                              |
+| GET    | `/api/v1/transactions`               | List transactions (paged, sortable; filter by `status`, date range, `reference` prefix) |
+| GET    | `/api/v1/transactions/{id}`          | Get a transaction                                                                       |
+| POST   | `/api/v1/transactions/{id}/postings` | Add a posting to a draft transaction                                                    |
+| POST   | `/api/v1/transactions/{id}/post`     | Post a balanced draft transaction                                                       |
 
-Request and response schemas, and per-endpoint status codes, are in Swagger UI.
+Request and response schemas, and per-endpoint status codes, are in Swagger UI. A [Bruno](https://www.usebruno.com/) collection with ready-made requests and checks is in `bruno/`; open that folder with **Open Collection** and read its README.
+
+### Paging, sorting and filtering
+
+Both list endpoints take the same paging and sorting parameters.
+
+| Parameter | Meaning                                                  |
+| --------- | -------------------------------------------------------- |
+| `page`    | 0-based page number, default `0`                         |
+| `size`    | page size, default `20`, maximum `100`                   |
+| `sort`    | `field[,asc\|desc]`, one field from the allow-list below |
+
+| Resource     | Sortable fields                                | Default sort          | Filters                                                                                      |
+| ------------ | ---------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------- |
+| Accounts     | `code`, `name`, `type`, `status`, `createdAt`  | `code` ascending      | `status`, `type`, `code` (prefix)                                                            |
+| Transactions | `reference`, `status`, `postedAt`, `createdAt` | `postedAt` descending | `status`, `postedFrom`, `postedTo` (ISO-8601 instants, both inclusive), `reference` (prefix) |
+
+Filters combine with AND. Every sort also orders by `id`, so pages never overlap or skip rows when the sort field has duplicates.
+
+```bash
+# the two newest posted transactions
+curl 'localhost:8080/api/v1/transactions?status=POSTED&size=2&sort=postedAt,desc'
+
+# savings accounts whose code starts with SAV, second page of 5
+curl 'localhost:8080/api/v1/accounts?type=SAVINGS&code=SAV&size=5&page=1'
+```
+
+A list response adds `paginationInfo` next to `data`:
+
+```json
+{
+  "status": "SUCCESS",
+  "code": 200,
+  "timestamp": "2026-11-30T10:00:00.123Z",
+  "requestId": "…",
+  "data": [
+    { "id": "…", "reference": "SEED-010", "status": "POSTED", "…": "…" },
+    { "id": "…", "reference": "SEED-009", "status": "POSTED", "…": "…" }
+  ],
+  "paginationInfo": {
+    "totalElements": 10,
+    "totalPages": 5,
+    "page": 0,
+    "pageSize": 2
+  }
+}
+```
+
+A bad value (`size=0`, `size=101`, a field outside the allow-list, `status=BOGUS`, an unparseable date) returns `400` with error code `VAL_003` and the parameter name in `error.field`.
 
 ### Response format
 

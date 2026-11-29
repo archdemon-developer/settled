@@ -1,0 +1,19 @@
+meta {
+  name: Post Transaction
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/v1/transactions/{{scratchTxnId}}/post
+  body: none
+  auth: none
+}
+
+script:pre-request {
+  if (!bru.getVar("scratchTxnId")) { throw new Error("Run 02 Transactions / Create Transaction first: this request only touches transactions the collection created, never seeded ones."); }
+}
+
+docs {
+  Posts the throwaway transaction (`scratchTxnId`). Needs at least one posting (TXN_004) and balanced debits and credits (POST_001), so add a DEBIT and a CREDIT posting first.
+}
