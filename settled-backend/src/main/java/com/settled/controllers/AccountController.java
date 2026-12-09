@@ -87,12 +87,8 @@ public class AccountController {
     @ApiResponse(responseCode = "200", description = "Page of accounts")
     @ApiResponse(responseCode = "400", description = "Invalid page, size, sort or filter value")
     public ResponseEntity<ResponseWrapper<List<AccountResponse>>> listAccounts(
-            @Parameter(description = "Filter by account status", schema = @Schema(enumAsRef = true))
-                    @RequestParam(required = false)
-                    AccountStatus status,
-            @Parameter(description = "Filter by account type", schema = @Schema(enumAsRef = true))
-                    @RequestParam(required = false)
-                    AccountType type,
+            @Parameter(description = "Filter by account status") @RequestParam(required = false) AccountStatus status,
+            @Parameter(description = "Filter by account type") @RequestParam(required = false) AccountType type,
             @Parameter(description = "Filter by code prefix") @RequestParam(required = false) String code,
             @Parameter(description = "Page number, starting at 0") @RequestParam(required = false) Integer page,
             @Parameter(description = "Page size, 1 to 100 (default 20)") @RequestParam(required = false) Integer size,

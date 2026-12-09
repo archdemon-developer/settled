@@ -84,8 +84,7 @@ public class TransactionController {
     @ApiResponse(responseCode = "200", description = "Page of transactions")
     @ApiResponse(responseCode = "400", description = "Invalid page, size, sort or filter value")
     public ResponseEntity<ResponseWrapper<List<TransactionResponse>>> listTransactions(
-            @Parameter(description = "Filter by transaction status", schema = @Schema(enumAsRef = true))
-                    @RequestParam(required = false)
+            @Parameter(description = "Filter by transaction status") @RequestParam(required = false)
                     TransactionStatus status,
             @Parameter(description = "Posted at or after, ISO-8601 instant, e.g. 2026-11-01T00:00:00Z")
                     @RequestParam(required = false)
