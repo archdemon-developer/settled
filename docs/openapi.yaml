@@ -1,8 +1,7 @@
 openapi: 3.1.0
 info:
   title: Settled - Ledger as a Service
-  description:
-    "Double-entry ledger API for financial transaction management. Create\
+  description: "Double-entry ledger API for financial transaction management. Create\
     \ accounts, manage transactions, and post double-entry accounting entries."
   contact:
     name: Settled Development Team
@@ -13,30 +12,30 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0.html
   version: 0.0.1
 servers:
-  - url: http://localhost:8080
-    description: Local Development
-  - url: https://api.settled.io
-    description: Production
+- url: http://localhost:8080
+  description: Local Development
+- url: https://api.settled.io
+  description: Production
 tags:
-  - name: Transactions
-    description: APIs for managing double-entry ledger transactions
-  - name: Accounts
-    description: APIs for managing ledger accounts
+- name: Transactions
+  description: APIs for managing double-entry ledger transactions
+- name: Accounts
+  description: APIs for managing ledger accounts
 paths:
   /api/v1/accounts/{id}/archive:
     put:
       tags:
-        - Accounts
+      - Accounts
       summary: Archive account
       operationId: archiveAccount
       parameters:
-        - name: id
-          in: path
-          description: Account UUID
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: id
+        in: path
+        description: Account UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
         "200":
           description: Account archived
@@ -53,58 +52,61 @@ paths:
   /api/v1/transactions:
     get:
       tags:
-        - Transactions
+      - Transactions
       summary: List transactions
       operationId: listTransactions
       parameters:
-        - name: status
-          in: query
-          description: Filter by transaction status
-          required: false
-          schema:
-            type: string
-        - name: postedFrom
-          in: query
-          description: "Posted at or after, ISO-8601 instant, e.g. 2026-11-01T00:00:00Z"
-          required: false
-          schema:
-            type: string
-            format: date-time
-        - name: postedTo
-          in: query
-          description: "Posted at or before, ISO-8601 instant, e.g. 2026-11-30T23:59:59Z"
-          required: false
-          schema:
-            type: string
-            format: date-time
-        - name: reference
-          in: query
-          description: Filter by reference prefix
-          required: false
-          schema:
-            type: string
-        - name: page
-          in: query
-          description: "Page number, starting at 0"
-          required: false
-          schema:
-            type: integer
-            format: int32
-        - name: size
-          in: query
-          description: "Page size, 1 to 100 (default 20)"
-          required: false
-          schema:
-            type: integer
-            format: int32
-        - name: sort
-          in: query
-          description:
-            "Sort as field,direction. Fields: reference, status, postedAt,\
-            \ createdAt"
-          required: false
-          schema:
-            type: string
+      - name: status
+        in: query
+        description: Filter by transaction status
+        required: false
+        schema:
+          type: string
+          enum:
+          - DRAFT
+          - POSTED
+          - REVERSED
+      - name: postedFrom
+        in: query
+        description: "Posted at or after, ISO-8601 instant, e.g. 2026-11-01T00:00:00Z"
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: postedTo
+        in: query
+        description: "Posted at or before, ISO-8601 instant, e.g. 2026-11-30T23:59:59Z"
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: reference
+        in: query
+        description: Filter by reference prefix
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        description: "Page number, starting at 0"
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: size
+        in: query
+        description: "Page size, 1 to 100 (default 20)"
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: sort
+        in: query
+        description: "Sort as field,direction. Fields: reference, status, postedAt,\
+          \ createdAt"
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           description: Page of transactions
@@ -120,10 +122,9 @@ paths:
                 $ref: "#/components/schemas/ResponseWrapperListTransactionResponse"
     post:
       tags:
-        - Transactions
+      - Transactions
       summary: Create transaction
-      description:
-        Creates a new transaction in DRAFT state. The transaction is created
+      description: Creates a new transaction in DRAFT state. The transaction is created
         with a unique reference and waits for postings to be added before being posted.
       operationId: createTransaction
       requestBody:
@@ -155,21 +156,20 @@ paths:
   /api/v1/transactions/{id}/postings:
     post:
       tags:
-        - Transactions
+      - Transactions
       summary: Add posting to transaction
-      description:
-        Adds a posting (debit or credit) to a DRAFT transaction. A posting
+      description: Adds a posting (debit or credit) to a DRAFT transaction. A posting
         represents a single ledger entry to an account. Multiple postings can be added
         to a transaction before it is posted.
       operationId: addPosting
       parameters:
-        - name: id
-          in: path
-          description: Transaction UUID
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: id
+        in: path
+        description: Transaction UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
       requestBody:
         description: "Posting details (account, amount, and direction)"
         content:
@@ -179,8 +179,7 @@ paths:
         required: true
       responses:
         "201":
-          description:
-            Posting added successfully. Returns the full transaction with
+          description: Posting added successfully. Returns the full transaction with
             all postings.
           content:
             application/json:
@@ -207,21 +206,20 @@ paths:
   /api/v1/transactions/{id}/post:
     post:
       tags:
-        - Transactions
+      - Transactions
       summary: Mark transaction as posted
-      description:
-        "Marks a DRAFT transaction as POSTED. The transaction must have\
+      description: "Marks a DRAFT transaction as POSTED. The transaction must have\
         \ at least 2 postings (1 debit + 1 credit) that balance (total debits = total\
         \ credits). Once posted, the transaction is immutable."
       operationId: markAsPosted
       parameters:
-        - name: id
-          in: path
-          description: Transaction UUID
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: id
+        in: path
+        description: Transaction UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
         "200":
           description: Transaction marked as posted
@@ -242,8 +240,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
         "422":
-          description:
-            "Transaction has no postings, or its debits do not equal its\
+          description: "Transaction has no postings, or its debits do not equal its\
             \ credits"
           content:
             application/json:
@@ -252,48 +249,58 @@ paths:
   /api/v1/accounts:
     get:
       tags:
-        - Accounts
+      - Accounts
       summary: List accounts
       operationId: listAccounts
       parameters:
-        - name: status
-          in: query
-          description: Filter by account status
-          required: false
-          schema:
-            type: string
-        - name: type
-          in: query
-          description: Filter by account type
-          required: false
-          schema:
-            type: string
-        - name: code
-          in: query
-          description: Filter by code prefix
-          required: false
-          schema:
-            type: string
-        - name: page
-          in: query
-          description: "Page number, starting at 0"
-          required: false
-          schema:
-            type: integer
-            format: int32
-        - name: size
-          in: query
-          description: "Page size, 1 to 100 (default 20)"
-          required: false
-          schema:
-            type: integer
-            format: int32
-        - name: sort
-          in: query
-          description: "Sort as field,direction. Fields: code, name, type, status, createdAt"
-          required: false
-          schema:
-            type: string
+      - name: status
+        in: query
+        description: Filter by account status
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - ARCHIVED
+      - name: type
+        in: query
+        description: Filter by account type
+        required: false
+        schema:
+          type: string
+          enum:
+          - CHECKING
+          - SAVINGS
+          - MONEY_MARKET
+          - CERTIFICATE_OF_DEPOSIT
+          - CREDIT_CARD
+          - LOAN
+      - name: code
+        in: query
+        description: Filter by code prefix
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        description: "Page number, starting at 0"
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: size
+        in: query
+        description: "Page size, 1 to 100 (default 20)"
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: sort
+        in: query
+        description: "Sort as field,direction. Fields: code, name, type, status, createdAt"
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           description: Page of accounts
@@ -309,10 +316,9 @@ paths:
                 $ref: "#/components/schemas/ResponseWrapperListAccountResponse"
     post:
       tags:
-        - Accounts
+      - Accounts
       summary: Create account
-      description:
-        Creates a new account with a unique code. Accounts are the foundation
+      description: Creates a new account with a unique code. Accounts are the foundation
         of the ledger.
       operationId: createAccount
       requestBody:
@@ -344,20 +350,19 @@ paths:
   /api/v1/transactions/{id}:
     get:
       tags:
-        - Transactions
+      - Transactions
       summary: Get transaction by ID
-      description:
-        Retrieves a transaction by its UUID. Returns the transaction details
+      description: Retrieves a transaction by its UUID. Returns the transaction details
         along with any postings that have been added.
       operationId: getTransaction
       parameters:
-        - name: id
-          in: path
-          description: Transaction UUID
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: id
+        in: path
+        description: Transaction UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
         "200":
           description: Transaction found and returned
@@ -374,17 +379,17 @@ paths:
   /api/v1/accounts/{id}:
     get:
       tags:
-        - Accounts
+      - Accounts
       summary: Get account by ID
       operationId: getAccountById
       parameters:
-        - name: id
-          in: path
-          description: Account UUID
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: id
+        in: path
+        description: Account UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
         "200":
           description: Account found
@@ -401,16 +406,16 @@ paths:
   /api/v1/accounts/code/{code}:
     get:
       tags:
-        - Accounts
+      - Accounts
       summary: Get account by code
       operationId: getAccountByCode
       parameters:
-        - name: code
-          in: path
-          description: Account code
-          required: true
-          schema:
-            type: string
+      - name: code
+        in: path
+        description: Account code
+        required: true
+        schema:
+          type: string
       responses:
         "200":
           description: Account found
@@ -439,17 +444,17 @@ components:
         type:
           type: string
           enum:
-            - CHECKING
-            - SAVINGS
-            - MONEY_MARKET
-            - CERTIFICATE_OF_DEPOSIT
-            - CREDIT_CARD
-            - LOAN
+          - CHECKING
+          - SAVINGS
+          - MONEY_MARKET
+          - CERTIFICATE_OF_DEPOSIT
+          - CREDIT_CARD
+          - LOAN
         status:
           type: string
           enum:
-            - ACTIVE
-            - ARCHIVED
+          - ACTIVE
+          - ARCHIVED
         createdAt:
           type: string
           format: date-time
@@ -533,8 +538,8 @@ components:
           description: Transaction date in UTC
           example: 2026-10-09T14:35:00.000Z
       required:
-        - postedAt
-        - reference
+      - postedAt
+      - reference
     PostingResponse:
       type: object
       properties:
@@ -549,8 +554,8 @@ components:
         direction:
           type: string
           enum:
-            - DEBIT
-            - CREDIT
+          - DEBIT
+          - CREDIT
         createdAt:
           type: string
           format: date-time
@@ -589,9 +594,9 @@ components:
         status:
           type: string
           enum:
-            - DRAFT
-            - POSTED
-            - REVERSED
+          - DRAFT
+          - POSTED
+          - REVERSED
         createdAt:
           type: string
           format: date-time
@@ -620,23 +625,23 @@ components:
           description: Posting direction
           example: DEBIT
       required:
-        - accountId
-        - amount
-        - direction
+      - accountId
+      - amount
+      - direction
     PostingDirection:
       type: string
       enum:
-        - DEBIT
-        - CREDIT
+      - DEBIT
+      - CREDIT
     AccountType:
       type: string
       enum:
-        - CHECKING
-        - SAVINGS
-        - MONEY_MARKET
-        - CERTIFICATE_OF_DEPOSIT
-        - CREDIT_CARD
-        - LOAN
+      - CHECKING
+      - SAVINGS
+      - MONEY_MARKET
+      - CERTIFICATE_OF_DEPOSIT
+      - CREDIT_CARD
+      - LOAN
     CreateAccountRequest:
       type: object
       properties:
@@ -657,9 +662,9 @@ components:
           description: Account type
           example: CHECKING
       required:
-        - code
-        - name
-        - type
+      - code
+      - name
+      - type
     ResponseWrapperListTransactionResponse:
       type: object
       properties:
@@ -697,9 +702,9 @@ components:
         status:
           type: string
           enum:
-            - DRAFT
-            - POSTED
-            - REVERSED
+          - DRAFT
+          - POSTED
+          - REVERSED
         createdAt:
           type: string
           format: date-time
