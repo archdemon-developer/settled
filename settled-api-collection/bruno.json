@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "Settled",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

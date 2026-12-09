@@ -34,12 +34,17 @@ public class ResponseWrapper<T> {
     private PaginationInfo paginationInfo;
 
     public static <T> ResponseWrapper<T> success(int code, T data) {
+        return success(code, data, null);
+    }
+
+    public static <T> ResponseWrapper<T> success(int code, T data, PaginationInfo paginationInfo) {
         return ResponseWrapper.<T>builder()
                 .status(SUCCESS_STATUS)
                 .code(code)
                 .timestamp(Instant.now())
                 .requestId(UUID.randomUUID().toString())
                 .data(data)
+                .paginationInfo(paginationInfo)
                 .build();
     }
 

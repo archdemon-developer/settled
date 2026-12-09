@@ -1,0 +1,42 @@
+meta {
+  name: Load seeded accounts
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/accounts?size=100
+  body: none
+  auth: none
+}
+
+params:query {
+  size: 100
+}
+
+script:post-response {
+  const byCode = {};
+  for (const a of res.body.data) { byCode[a.code] = a.id; }
+  const pick = (envName, varName) => {
+    const id = byCode[bru.getEnvVar(envName)];
+    if (id) { bru.setVar(varName, id); }
+  };
+  pick("seedCheckingCode", "accountId");
+  pick("seedSavingsCode", "savingsAccountId");
+  pick("seedArchivedCode", "archivedAccountId");
+}
+
+tests {
+  test("200 OK", function () { expect(res.status).to.equal(200); });
+  test("seeded checking account found", function () {
+    expect(bru.getVar("accountId"), "run: node scripts/seed-dev-data.mjs").to.be.a("string");
+  });
+  test("seeded savings account found", function () { expect(bru.getVar("savingsAccountId")).to.be.a("string"); });
+  test("seeded archived account found", function () { expect(bru.getVar("archivedAccountId")).to.be.a("string"); });
+}
+
+docs {
+  Looks up the seeded accounts by code (see the `seed*` variables in the environment) and stores:
+  `accountId` (checking), `savingsAccountId`, `archivedAccountId`.
+  Run `node scripts/seed-dev-data.mjs` first, or let the compose `seed` service do it.
+}

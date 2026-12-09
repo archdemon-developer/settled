@@ -1,0 +1,20 @@
+meta {
+  name: Post transaction
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/v1/transactions/{{flowTxnId}}/post
+  body: none
+  auth: none
+}
+
+tests {
+  test("200 OK", function () { expect(res.status).to.equal(200); });
+  test("POSTED", function () { expect(res.body.data.status).to.equal("POSTED"); });
+  test("two postings", function () { expect(res.body.data.postings.length).to.equal(2); });
+  test("amount keeps 4 decimals as a string", function () {
+    expect(res.body.data.postings[0].amount).to.equal("100.5000");
+  });
+}

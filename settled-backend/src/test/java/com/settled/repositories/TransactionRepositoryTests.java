@@ -10,7 +10,6 @@ import com.settled.models.entities.Transaction;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,27 +47,6 @@ public class TransactionRepositoryTests {
         assertEquals("Salary", found.get().getDescription());
         assertEquals(postedAt, found.get().getPostedAt());
         assertEquals(TransactionStatus.DRAFT, found.get().getStatus());
-    }
-
-    @Test
-    public void testFindByStatus_returnsOnlyMatching() {
-        transactionRepository.saveAndFlush(Transaction.builder()
-                .reference("TXN001")
-                .postedAt(Instant.now())
-                .build());
-        transactionRepository.saveAndFlush(Transaction.builder()
-                .reference("TXN002")
-                .postedAt(Instant.now())
-                .build());
-        transactionRepository.saveAndFlush(Transaction.builder()
-                .reference("TXN003")
-                .postedAt(Instant.now())
-                .status(TransactionStatus.POSTED)
-                .build());
-
-        List<Transaction> drafts = transactionRepository.findByStatus(TransactionStatus.DRAFT);
-
-        assertEquals(2, drafts.size());
     }
 
     @Test

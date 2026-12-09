@@ -29,14 +29,6 @@ public class MapperUtil {
                 .build();
     }
 
-    public static List<AccountResponse> toAccountResponseList(List<Account> accounts) {
-        return accounts.stream().map(MapperUtil::toAccountResponse).toList();
-    }
-
-    public static List<TransactionResponse> toTransactionResponseList(List<Transaction> transactions) {
-        return transactions.stream().map(MapperUtil::toTransactionResponse).toList();
-    }
-
     public static PostingResponse toPostingResponse(Posting posting) {
         if (posting == null) {
             return null;

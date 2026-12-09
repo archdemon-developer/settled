@@ -1,0 +1,734 @@
+openapi: 3.1.0
+info:
+  title: Settled - Ledger as a Service
+  description: "Double-entry ledger API for financial transaction management. Create\
+    \ accounts, manage transactions, and post double-entry accounting entries."
+  contact:
+    name: Settled Development Team
+    url: https://github.com/archdemon-developer/settled
+    email: dev@settled.io
+  license:
+    name: Apache 2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0.html
+  version: 0.0.1
+servers:
+- url: http://localhost:8080
+  description: Local Development
+- url: https://api.settled.io
+  description: Production
+tags:
+- name: Transactions
+  description: APIs for managing double-entry ledger transactions
+- name: Accounts
+  description: APIs for managing ledger accounts
+paths:
+  /api/v1/accounts/{id}/archive:
+    put:
+      tags:
+      - Accounts
+      summary: Archive account
+      operationId: archiveAccount
+      parameters:
+      - name: id
+        in: path
+        description: Account UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: Account archived
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperAccountResponse"
+        "404":
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperAccountResponse"
+  /api/v1/transactions:
+    get:
+      tags:
+      - Transactions
+      summary: List transactions
+      operationId: listTransactions
+      parameters:
+      - name: status
+        in: query
+        description: Filter by transaction status
+        required: false
+        schema:
+          type: string
+          enum:
+          - DRAFT
+          - POSTED
+          - REVERSED
+      - name: postedFrom
+        in: query
+        description: "Posted at or after, ISO-8601 instant, e.g. 2026-11-01T00:00:00Z"
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: postedTo
+        in: query
+        description: "Posted at or before, ISO-8601 instant, e.g. 2026-11-30T23:59:59Z"
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: reference
+        in: query
+        description: Filter by reference prefix
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        description: "Page number, starting at 0"
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: size
+        in: query
+        description: "Page size, 1 to 100 (default 20)"
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: sort
+        in: query
+        description: "Sort as field,direction. Fields: reference, status, postedAt,\
+          \ createdAt"
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Page of transactions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperListTransactionResponse"
+        "400":
+          description: "Invalid page, size, sort or filter value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperListTransactionResponse"
+    post:
+      tags:
+      - Transactions
+      summary: Create transaction
+      description: Creates a new transaction in DRAFT state. The transaction is created
+        with a unique reference and waits for postings to be added before being posted.
+      operationId: createTransaction
+      requestBody:
+        description: Transaction details with reference and posted date
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTransactionRequest"
+        required: true
+      responses:
+        "201":
+          description: Transaction created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+        "400":
+          description: Invalid request - missing or invalid fields
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+        "409":
+          description: Conflict - duplicate transaction reference
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+  /api/v1/transactions/{id}/postings:
+    post:
+      tags:
+      - Transactions
+      summary: Add posting to transaction
+      description: Adds a posting (debit or credit) to a DRAFT transaction. A posting
+        represents a single ledger entry to an account. Multiple postings can be added
+        to a transaction before it is posted.
+      operationId: addPosting
+      parameters:
+      - name: id
+        in: path
+        description: Transaction UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        description: "Posting details (account, amount, and direction)"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePostingRequest"
+        required: true
+      responses:
+        "201":
+          description: Posting added successfully. Returns the full transaction with
+            all postings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+        "400":
+          description: Invalid posting request - invalid amount or missing fields
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+        "404":
+          description: Transaction or account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+        "409":
+          description: Transaction is not in DRAFT state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+  /api/v1/transactions/{id}/post:
+    post:
+      tags:
+      - Transactions
+      summary: Mark transaction as posted
+      description: "Marks a DRAFT transaction as POSTED. The transaction must have\
+        \ at least 2 postings (1 debit + 1 credit) that balance (total debits = total\
+        \ credits). Once posted, the transaction is immutable."
+      operationId: markAsPosted
+      parameters:
+      - name: id
+        in: path
+        description: Transaction UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: Transaction marked as posted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+        "404":
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+        "409":
+          description: Transaction is not in DRAFT state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+        "422":
+          description: "Transaction has no postings, or its debits do not equal its\
+            \ credits"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+  /api/v1/accounts:
+    get:
+      tags:
+      - Accounts
+      summary: List accounts
+      operationId: listAccounts
+      parameters:
+      - name: status
+        in: query
+        description: Filter by account status
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - ARCHIVED
+      - name: type
+        in: query
+        description: Filter by account type
+        required: false
+        schema:
+          type: string
+          enum:
+          - CHECKING
+          - SAVINGS
+          - MONEY_MARKET
+          - CERTIFICATE_OF_DEPOSIT
+          - CREDIT_CARD
+          - LOAN
+      - name: code
+        in: query
+        description: Filter by code prefix
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        description: "Page number, starting at 0"
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: size
+        in: query
+        description: "Page size, 1 to 100 (default 20)"
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: sort
+        in: query
+        description: "Sort as field,direction. Fields: code, name, type, status, createdAt"
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Page of accounts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperListAccountResponse"
+        "400":
+          description: "Invalid page, size, sort or filter value"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperListAccountResponse"
+    post:
+      tags:
+      - Accounts
+      summary: Create account
+      description: Creates a new account with a unique code. Accounts are the foundation
+        of the ledger.
+      operationId: createAccount
+      requestBody:
+        description: Account creation details
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAccountRequest"
+        required: true
+      responses:
+        "201":
+          description: Account created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperAccountResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperAccountResponse"
+        "409":
+          description: Duplicate account code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperAccountResponse"
+  /api/v1/transactions/{id}:
+    get:
+      tags:
+      - Transactions
+      summary: Get transaction by ID
+      description: Retrieves a transaction by its UUID. Returns the transaction details
+        along with any postings that have been added.
+      operationId: getTransaction
+      parameters:
+      - name: id
+        in: path
+        description: Transaction UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: Transaction found and returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+        "404":
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperTransactionDetailResponse"
+  /api/v1/accounts/{id}:
+    get:
+      tags:
+      - Accounts
+      summary: Get account by ID
+      operationId: getAccountById
+      parameters:
+      - name: id
+        in: path
+        description: Account UUID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: Account found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperAccountResponse"
+        "404":
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperAccountResponse"
+  /api/v1/accounts/code/{code}:
+    get:
+      tags:
+      - Accounts
+      summary: Get account by code
+      operationId: getAccountByCode
+      parameters:
+      - name: code
+        in: path
+        description: Account code
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Account found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperAccountResponse"
+        "404":
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseWrapperAccountResponse"
+components:
+  schemas:
+    AccountResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          enum:
+          - CHECKING
+          - SAVINGS
+          - MONEY_MARKET
+          - CERTIFICATE_OF_DEPOSIT
+          - CREDIT_CARD
+          - LOAN
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - ARCHIVED
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ErrorDetails:
+      type: object
+      properties:
+        errorCode:
+          type: string
+        message:
+          type: string
+        details:
+          type: string
+        field:
+          type: string
+        violations:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldViolation"
+    FieldViolation:
+      type: object
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+    PaginationInfo:
+      type: object
+      properties:
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+        page:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
+    ResponseWrapperAccountResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        code:
+          type: integer
+          format: int32
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+        data:
+          $ref: "#/components/schemas/AccountResponse"
+        error:
+          $ref: "#/components/schemas/ErrorDetails"
+        paginationInfo:
+          $ref: "#/components/schemas/PaginationInfo"
+    CreateTransactionRequest:
+      type: object
+      properties:
+        reference:
+          type: string
+          description: Unique transaction reference
+          example: TXN-001
+          maxLength: 100
+          minLength: 0
+        description:
+          type: string
+          description: Transaction description
+          example: Payment for services rendered
+          maxLength: 1000
+          minLength: 0
+        postedAt:
+          type: string
+          format: date-time
+          description: Transaction date in UTC
+          example: 2026-10-09T14:35:00.000Z
+      required:
+      - postedAt
+      - reference
+    PostingResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        direction:
+          type: string
+          enum:
+          - DEBIT
+          - CREDIT
+        createdAt:
+          type: string
+          format: date-time
+    ResponseWrapperTransactionDetailResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        code:
+          type: integer
+          format: int32
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+        data:
+          $ref: "#/components/schemas/TransactionDetailResponse"
+        error:
+          $ref: "#/components/schemas/ErrorDetails"
+        paginationInfo:
+          $ref: "#/components/schemas/PaginationInfo"
+    TransactionDetailResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+        description:
+          type: string
+        postedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+          - DRAFT
+          - POSTED
+          - REVERSED
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        postings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PostingResponse"
+    CreatePostingRequest:
+      type: object
+      properties:
+        accountId:
+          type: string
+          format: uuid
+          description: The UUID of the account to which this posting applies
+          example: 550e8400-e29b-41d4-a716-446655440000
+        amount:
+          type: number
+          description: Posting amount
+          example: 1000.5
+          minimum: 0.01
+        direction:
+          $ref: "#/components/schemas/PostingDirection"
+          description: Posting direction
+          example: DEBIT
+      required:
+      - accountId
+      - amount
+      - direction
+    PostingDirection:
+      type: string
+      enum:
+      - DEBIT
+      - CREDIT
+    AccountType:
+      type: string
+      enum:
+      - CHECKING
+      - SAVINGS
+      - MONEY_MARKET
+      - CERTIFICATE_OF_DEPOSIT
+      - CREDIT_CARD
+      - LOAN
+    CreateAccountRequest:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Unique account code
+          example: CHK001
+          maxLength: 50
+          minLength: 1
+        name:
+          type: string
+          description: Human-readable account name
+          example: Main Checking
+          maxLength: 255
+          minLength: 1
+        type:
+          $ref: "#/components/schemas/AccountType"
+          description: Account type
+          example: CHECKING
+      required:
+      - code
+      - name
+      - type
+    ResponseWrapperListTransactionResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        code:
+          type: integer
+          format: int32
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/TransactionResponse"
+        error:
+          $ref: "#/components/schemas/ErrorDetails"
+        paginationInfo:
+          $ref: "#/components/schemas/PaginationInfo"
+    TransactionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+        description:
+          type: string
+        postedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+          - DRAFT
+          - POSTED
+          - REVERSED
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ResponseWrapperListAccountResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        code:
+          type: integer
+          format: int32
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountResponse"
+        error:
+          $ref: "#/components/schemas/ErrorDetails"
+        paginationInfo:
+          $ref: "#/components/schemas/PaginationInfo"

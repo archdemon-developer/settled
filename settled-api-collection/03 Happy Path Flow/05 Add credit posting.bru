@@ -1,0 +1,19 @@
+meta {
+  name: Add credit posting
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/v1/transactions/{{flowTxnId}}/postings
+  body: json
+  auth: none
+}
+
+body:json {
+  { "accountId": "{{flowSavingsId}}", "amount": "100.50", "direction": "CREDIT" }
+}
+
+tests {
+  test("201 Created", function () { expect(res.status).to.equal(201); });
+}

@@ -50,6 +50,16 @@ services:
       REDIS_HOST: ${REDIS_HOST}
       REDIS_PORT: ${REDIS_PORT}
       JAVA_OPTS: "-Xmx512m -Xms256m"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
     ports:
       - "8080:8080"
     networks:
@@ -78,7 +88,20 @@ services:
     networks:
       - settled-network
     restart: unless-stopped
-
+  seed:
+    image: node:26-slim
+    container_name: settled-seed
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BASE_URL: http://backend:8080
+    volumes:
+      - ./scripts:/scripts:ro
+    command: ["node", "/scripts/seed-dev-data.mjs"]
+    networks:
+      - settled-network
+    restart: "no"
 networks:
   settled-network:
     driver: bridge

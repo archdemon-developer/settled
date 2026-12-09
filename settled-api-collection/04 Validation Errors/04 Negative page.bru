@@ -1,0 +1,21 @@
+meta {
+  name: Negative page
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v1/accounts?page=-1
+  body: none
+  auth: none
+}
+
+params:query {
+  page: -1
+}
+
+tests {
+  test("400", function () { expect(res.status).to.equal(400); });
+  test("VAL_003", function () { expect(res.body.error.errorCode).to.equal("VAL_003"); });
+  test("field is page", function () { expect(res.body.error.field).to.equal("page"); });
+}

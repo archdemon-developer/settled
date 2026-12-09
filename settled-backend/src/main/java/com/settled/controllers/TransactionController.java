@@ -1,6 +1,8 @@
 package com.settled.controllers;
 
+import com.settled.constants.SortFields;
 import com.settled.enums.TransactionStatus;
+import com.settled.models.PaginationInfo;
 import com.settled.models.ResponseWrapper;
 import com.settled.models.requests.CreatePostingRequest;
 import com.settled.models.requests.CreateTransactionRequest;
@@ -8,6 +10,7 @@ import com.settled.models.responses.TransactionDetailResponse;
 import com.settled.models.responses.TransactionResponse;
 import com.settled.services.LedgerService;
 import com.settled.services.TransactionService;
+import com.settled.utils.PageRequests;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -15,9 +18,12 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -74,19 +80,30 @@ public class TransactionController {
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(
-            summary = "List transactions",
-            description =
-                    "Lists all transactions, optionally filtered by status (DRAFT or POSTED). If no status is provided, all transactions are returned.")
-    @ApiResponse(responseCode = "200", description = "List of transactions")
+    @Operation(summary = "List transactions")
+    @ApiResponse(responseCode = "200", description = "Page of transactions")
+    @ApiResponse(responseCode = "400", description = "Invalid page, size, sort or filter value")
     public ResponseEntity<ResponseWrapper<List<TransactionResponse>>> listTransactions(
-            @Parameter(
-                            description = "Filter by transaction status (DRAFT, POSTED). Optional.",
-                            schema = @Schema(enumAsRef = true))
+            @Parameter(description = "Filter by transaction status") @RequestParam(required = false)
+                    TransactionStatus status,
+            @Parameter(description = "Posted at or after, ISO-8601 instant, e.g. 2026-11-01T00:00:00Z")
                     @RequestParam(required = false)
-                    TransactionStatus status) {
-        List<TransactionResponse> data = transactionService.listByStatus(status);
-        return new ResponseEntity<>(ResponseWrapper.success(HttpStatus.OK.value(), data), HttpStatus.OK);
+                    Instant postedFrom,
+            @Parameter(description = "Posted at or before, ISO-8601 instant, e.g. 2026-11-30T23:59:59Z")
+                    @RequestParam(required = false)
+                    Instant postedTo,
+            @Parameter(description = "Filter by reference prefix") @RequestParam(required = false) String reference,
+            @Parameter(description = "Page number, starting at 0") @RequestParam(required = false) Integer page,
+            @Parameter(description = "Page size, 1 to 100 (default 20)") @RequestParam(required = false) Integer size,
+            @Parameter(description = "Sort as field,direction. Fields: reference, status, postedAt, createdAt")
+                    @RequestParam(required = false)
+                    String sort) {
+        Pageable pageable = PageRequests.of(
+                page, size, sort, SortFields.TRANSACTION_SORT_FIELDS, SortFields.TRANSACTION_DEFAULT_SORT);
+        Page<TransactionResponse> result = transactionService.list(status, postedFrom, postedTo, reference, pageable);
+        return new ResponseEntity<>(
+                ResponseWrapper.success(HttpStatus.OK.value(), result.getContent(), PaginationInfo.from(result)),
+                HttpStatus.OK);
     }
 
     @PostMapping(value = "/{id}/post", produces = MediaType.APPLICATION_JSON_VALUE)

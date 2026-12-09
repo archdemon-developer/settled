@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -32,9 +33,15 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 
 @ExtendWith(MockitoExtension.class)
 public class TransactionServiceTests {
@@ -191,70 +198,32 @@ public class TransactionServiceTests {
     }
 
     @Test
-    public void testListByStatus_WithStatus() {
-        UUID txnId1 = UUID.randomUUID();
-        UUID txnId2 = UUID.randomUUID();
-
+    public void testList_mapsPageToResponses() {
+        Pageable pageable = PageRequest.of(0, 20);
         Transaction txn1 = Transaction.builder()
-                .id(txnId1)
+                .id(UUID.randomUUID())
                 .reference("TXN001")
                 .status(TransactionStatus.DRAFT)
                 .postedAt(Instant.now())
                 .createdAt(Instant.now())
                 .build();
-
         Transaction txn2 = Transaction.builder()
-                .id(txnId2)
-                .reference("TXN002")
-                .status(TransactionStatus.DRAFT)
-                .postedAt(Instant.now())
-                .createdAt(Instant.now())
-                .build();
-
-        when(transactionRepository.findByStatus(TransactionStatus.DRAFT)).thenReturn(List.of(txn1, txn2));
-
-        List<TransactionResponse> responses = transactionService.listByStatus(TransactionStatus.DRAFT);
-
-        assertNotNull(responses);
-        assertEquals(2, responses.size());
-        assertEquals("TXN001", responses.get(0).getReference());
-        assertEquals("TXN002", responses.get(1).getReference());
-
-        verify(transactionRepository, times(1)).findByStatus(TransactionStatus.DRAFT);
-    }
-
-    @Test
-    public void testListByStatus_WithoutStatus() {
-        UUID txnId1 = UUID.randomUUID();
-        UUID txnId2 = UUID.randomUUID();
-
-        Transaction txn1 = Transaction.builder()
-                .id(txnId1)
-                .reference("TXN001")
-                .status(TransactionStatus.DRAFT)
-                .postedAt(Instant.now())
-                .createdAt(Instant.now())
-                .build();
-
-        Transaction txn2 = Transaction.builder()
-                .id(txnId2)
+                .id(UUID.randomUUID())
                 .reference("TXN002")
                 .status(TransactionStatus.POSTED)
                 .postedAt(Instant.now())
                 .createdAt(Instant.now())
                 .build();
 
-        when(transactionRepository.findAll()).thenReturn(List.of(txn1, txn2));
+        when(transactionRepository.findAll(ArgumentMatchers.<Specification<Transaction>>any(), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(txn1, txn2), pageable, 2));
 
-        List<TransactionResponse> responses = transactionService.listByStatus(null);
+        Page<TransactionResponse> result = transactionService.list(null, null, null, null, pageable);
 
-        assertNotNull(responses);
-        assertEquals(2, responses.size());
-        assertEquals(TransactionStatus.DRAFT, responses.get(0).getStatus());
-        assertEquals(TransactionStatus.POSTED, responses.get(1).getStatus());
-
-        verify(transactionRepository, times(1)).findAll();
-        verify(transactionRepository, never()).findByStatus(any());
+        assertEquals(2, result.getTotalElements());
+        assertEquals("TXN001", result.getContent().get(0).getReference());
+        assertEquals(TransactionStatus.POSTED, result.getContent().get(1).getStatus());
+        verify(transactionRepository).findAll(ArgumentMatchers.<Specification<Transaction>>any(), eq(pageable));
     }
 
     @Test

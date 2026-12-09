@@ -1,0 +1,21 @@
+meta {
+  name: Bad postedFrom
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/v1/transactions?postedFrom=banana
+  body: none
+  auth: none
+}
+
+params:query {
+  postedFrom: banana
+}
+
+tests {
+  test("400", function () { expect(res.status).to.equal(400); });
+  test("VAL_003", function () { expect(res.body.error.errorCode).to.equal("VAL_003"); });
+  test("field is postedFrom", function () { expect(res.body.error.field).to.equal("postedFrom"); });
+}
