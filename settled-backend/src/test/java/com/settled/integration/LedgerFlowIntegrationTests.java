@@ -1,11 +1,14 @@
 package com.settled.integration;
 
 import com.jayway.jsonpath.JsonPath;
-import com.settled.configuration.PostgresContainerConfiguration;
+import com.settled.configuration.JwtTestConfiguration;
+import com.settled.configuration.PostgresContainerTestConfiguration;
+import com.settled.configuration.TestJwtIssuer;
 import com.settled.repositories.AccountRepository;
 import com.settled.repositories.PostingRepository;
 import com.settled.repositories.TransactionRepository;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -29,7 +32,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureRestTestClient
 @ActiveProfiles("test")
-@Import(PostgresContainerConfiguration.class)
+@Import({PostgresContainerTestConfiguration.class, JwtTestConfiguration.class})
 public class LedgerFlowIntegrationTests {
 
     @Autowired
@@ -44,11 +47,23 @@ public class LedgerFlowIntegrationTests {
     @Autowired
     private AccountRepository accountRepository;
 
+    @Autowired
+    private TestJwtIssuer issuer;
+
     @BeforeEach
     public void cleanDatabase() {
         postingRepository.deleteAllInBatch();
         transactionRepository.deleteAllInBatch();
         accountRepository.deleteAllInBatch();
+    }
+
+    @BeforeEach
+    public void authenticate() {
+        String token = issuer.token(
+                "settled-api", Instant.now().plusSeconds(3600), List.of("LEDGER_READ", "LEDGER_WRITE", "LEDGER_ADMIN"));
+        client = client.mutate()
+                .defaultHeaders(headers -> headers.setBearerAuth(token))
+                .build();
     }
 
     @Test

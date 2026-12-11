@@ -132,12 +132,21 @@ sequenceDiagram
 Compose reads these variables:
 
 ```bash
+# Postgres
+POSTGRES_USER=settled
+POSTGRES_PASSWORD=settled123
 POSTGRES_DB=settled
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=change-me
 POSTGRES_URL=jdbc:postgresql://postgres:5432/settled
+
+# Redis
 REDIS_HOST=redis
 REDIS_PORT=6379
+
+#keycloak
+KEYCLOAK_ADMIN_USER=admin
+KEYCLOAK_ADMIN_PASSWORD=admin
+KEYCLOAK_ISSUER_URI=http://localhost:8180/realms/settled
+KEYCLOAK_JWK_SET_URI=http://localhost:8180/realms/settled/protocol/openid-connect/certs
 ```
 
 The Postgres healthcheck in `docker-compose.yaml` is hard-coded to user `postgres` and database `settled`, so keep those two values as shown or the backend will never start.

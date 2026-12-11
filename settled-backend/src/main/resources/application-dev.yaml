@@ -35,6 +35,17 @@ spring:
   flyway:
     locations: classpath:db/migration
     baseline-on-migrate: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
+          audiences:
+            - settled-api
+          authority-prefix: ""
+          authorities-claim-expressions:
+            - "[realm_access][roles]"
 
 logging:
   level:
@@ -50,3 +61,9 @@ management:
   endpoint:
     health:
       show-details: always
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
