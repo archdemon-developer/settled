@@ -163,7 +163,7 @@ public class AccountControllerTests {
         when(accountService.list(isNull(), isNull(), isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(accounts, pageable, 45));
 
-        mockMvc.perform(get("/api/v1/accounts").contentType(MediaType.APPLICATION_JSON))
+        mockMvc.perform(get("/api/v1/accounts").with(jwt()).contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.data[0].code").value("ACC001"))
