@@ -9,6 +9,17 @@ spring:
 
   flyway:
     enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8180/realms/settled
+          jwk-set-uri: http://localhost:8180/realms/settled/protocol/openid-connect/certs
+          audiences:
+            - settled-api
+          authority-prefix: ""
+          authorities-claim-expressions:
+            - "[realm_access][roles]"
 
 logging:
   level:

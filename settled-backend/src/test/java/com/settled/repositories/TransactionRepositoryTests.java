@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.settled.configuration.PostgresContainerConfiguration;
+import com.settled.configuration.PostgresContainerTestConfiguration;
 import com.settled.enums.TransactionStatus;
 import com.settled.models.entities.Transaction;
 import jakarta.persistence.EntityManager;
@@ -22,7 +22,7 @@ import org.springframework.test.context.ActiveProfiles;
 @DataJpaTest
 @ActiveProfiles("test")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(PostgresContainerConfiguration.class)
+@Import(PostgresContainerTestConfiguration.class)
 public class TransactionRepositoryTests {
 
     @Autowired

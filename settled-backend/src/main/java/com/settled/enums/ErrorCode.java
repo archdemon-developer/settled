@@ -24,8 +24,9 @@ public enum ErrorCode {
 
     VALIDATION_ERROR("VAL_001", "Validation failed", HttpStatus.BAD_REQUEST),
     MALFORMED_REQUEST("VAL_002", "Request body is missing or malformed", HttpStatus.BAD_REQUEST),
-    INVALID_PARAMETER("VAL_003", "Request parameter has an invalid value", HttpStatus.BAD_REQUEST);
+    INVALID_PARAMETER("VAL_003", "Request parameter has an invalid value", HttpStatus.BAD_REQUEST),
 
+    UNAUTHENTICATED("AUTH_001", "Authentication required", HttpStatus.UNAUTHORIZED);
     private final String code;
     private final String message;
     private final HttpStatus httpStatus;

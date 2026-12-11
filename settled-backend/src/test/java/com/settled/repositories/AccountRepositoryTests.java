@@ -2,7 +2,7 @@ package com.settled.repositories;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.settled.configuration.PostgresContainerConfiguration;
+import com.settled.configuration.PostgresContainerTestConfiguration;
 import com.settled.enums.AccountType;
 import com.settled.models.entities.Account;
 import java.util.Optional;
@@ -17,7 +17,7 @@ import org.springframework.test.context.ActiveProfiles;
 @DataJpaTest
 @ActiveProfiles("test")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(PostgresContainerConfiguration.class)
+@Import(PostgresContainerTestConfiguration.class)
 public class AccountRepositoryTests {
 
     @Autowired

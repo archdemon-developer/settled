@@ -9,14 +9,17 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.settled.configurations.SecurityConfiguration;
 import com.settled.enums.ErrorCode;
 import com.settled.enums.PostingDirection;
 import com.settled.enums.TransactionStatus;
 import com.settled.exceptions.InvalidPostingException;
 import com.settled.exceptions.ResourceNotFoundException;
+import com.settled.exceptions.handlers.SecurityErrorResponder;
 import com.settled.models.requests.CreatePostingRequest;
 import com.settled.models.requests.CreateTransactionRequest;
 import com.settled.models.responses.PostingResponse;
@@ -35,16 +38,20 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
 @WebMvcTest(TransactionController.class)
+@ActiveProfiles("test")
+@Import({SecurityConfiguration.class, SecurityErrorResponder.class})
 class TransactionControllerTests {
 
     @Autowired
@@ -84,7 +91,8 @@ class TransactionControllerTests {
 
         mockMvc.perform(post("/api/v1/transactions")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
+                        .content(objectMapper.writeValueAsString(request))
+                        .with(jwt()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.code").value(201))
@@ -111,7 +119,9 @@ class TransactionControllerTests {
         when(transactionService.list(isNull(), isNull(), isNull(), isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(responses, PageRequest.of(0, 20), 45));
 
-        mockMvc.perform(get("/api/v1/transactions").contentType(MediaType.APPLICATION_JSON))
+        mockMvc.perform(get("/api/v1/transactions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .with(jwt()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].reference").value("TXN001"))
                 .andExpect(jsonPath("$.paginationInfo.totalElements").value(45))
@@ -133,7 +143,8 @@ class TransactionControllerTests {
                 .thenReturn(new PageImpl<>(List.of()));
 
         mockMvc.perform(get("/api/v1/transactions?status=DRAFT&postedFrom=2026-11-01T00:00:00Z"
-                        + "&postedTo=2026-11-30T23:59:59Z&reference=TXN&page=2&size=10&sort=reference,asc"))
+                                + "&postedTo=2026-11-30T23:59:59Z&reference=TXN&page=2&size=10&sort=reference,asc")
+                        .with(jwt()))
                 .andExpect(status().isOk());
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
@@ -164,7 +175,7 @@ class TransactionControllerTests {
                 "postedTo=2026-11-01|postedTo"
             })
     void shouldRejectInvalidListParams(String query, String field) throws Exception {
-        mockMvc.perform(get("/api/v1/transactions?" + query))
+        mockMvc.perform(get("/api/v1/transactions?" + query).with(jwt()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.errorCode").value("VAL_003"))
                 .andExpect(jsonPath("$.error.field").value(field));
@@ -195,7 +206,9 @@ class TransactionControllerTests {
 
         when(transactionService.getById(txnId)).thenReturn(response);
 
-        mockMvc.perform(get("/api/v1/transactions/" + txnId).contentType(MediaType.APPLICATION_JSON))
+        mockMvc.perform(get("/api/v1/transactions/" + txnId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .with(jwt()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.code").value(200))
@@ -231,7 +244,9 @@ class TransactionControllerTests {
 
         when(transactionService.markAsPosted(txnId)).thenReturn(response);
 
-        mockMvc.perform(post("/api/v1/transactions/" + txnId + "/post").contentType(MediaType.APPLICATION_JSON))
+        mockMvc.perform(post("/api/v1/transactions/" + txnId + "/post")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .with(jwt()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.code").value(200))
@@ -273,7 +288,8 @@ class TransactionControllerTests {
 
         mockMvc.perform(post("/api/v1/transactions/" + txnId + "/postings")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
+                        .content(objectMapper.writeValueAsString(request))
+                        .with(jwt()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.code").value(201))
@@ -292,7 +308,9 @@ class TransactionControllerTests {
         when(transactionService.getById(txnId))
                 .thenThrow(new ResourceNotFoundException(ErrorCode.TRANSACTION_NOT_FOUND, "Transaction not found"));
 
-        mockMvc.perform(get("/api/v1/transactions/" + txnId).contentType(MediaType.APPLICATION_JSON))
+        mockMvc.perform(get("/api/v1/transactions/" + txnId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .with(jwt()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value("ERROR"))
                 .andExpect(jsonPath("$.code").value(404))
@@ -318,6 +336,7 @@ class TransactionControllerTests {
 
         mockMvc.perform(post("/api/v1/transactions/" + txnId + "/postings")
                         .contentType(MediaType.APPLICATION_JSON)
+                        .with(jwt())
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value("ERROR"))
@@ -337,6 +356,7 @@ class TransactionControllerTests {
 
         mockMvc.perform(post("/api/v1/transactions")
                         .contentType(MediaType.APPLICATION_JSON)
+                        .with(jwt())
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
@@ -375,6 +395,7 @@ class TransactionControllerTests {
 
         mockMvc.perform(post("/api/v1/transactions/" + txnId + "/postings")
                         .contentType(MediaType.APPLICATION_JSON)
+                        .with(jwt())
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.postings[0].amount").value("100.50"));

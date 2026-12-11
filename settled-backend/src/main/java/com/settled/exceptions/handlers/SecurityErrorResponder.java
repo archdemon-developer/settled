@@ -1,0 +1,45 @@
+package com.settled.exceptions.handlers;
+
+import com.settled.enums.ErrorCode;
+import com.settled.models.ErrorDetails;
+import com.settled.models.ResponseWrapper;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
+
+@Component
+@RequiredArgsConstructor
+public class SecurityErrorResponder implements AuthenticationEntryPoint {
+
+    private final ObjectMapper objectMapper;
+    private final AuthenticationEntryPoint bearerEntryPoint = new BearerTokenAuthenticationEntryPoint();
+
+    @Override
+    public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException exception)
+            throws IOException, ServletException {
+        bearerEntryPoint.commence(request, response, exception);
+        write(response, ErrorCode.UNAUTHENTICATED);
+    }
+
+    private void write(HttpServletResponse response, ErrorCode errorCode) throws IOException {
+        ErrorDetails error = ErrorDetails.builder()
+                .errorCode(errorCode.getCode())
+                .message(errorCode.getMessage())
+                .build();
+        response.setStatus(errorCode.getHttpStatus().value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8);
+        objectMapper.writeValue(
+                response.getWriter(),
+                ResponseWrapper.error(errorCode.getHttpStatus().value(), error));
+    }
+}
