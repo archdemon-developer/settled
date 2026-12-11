@@ -85,6 +85,8 @@ public class SecurityIntegrationTests {
                 .doesNotExist("Set-Cookie")
                 .expectHeader()
                 .contentTypeCompatibleWith(MediaType.APPLICATION_JSON)
+                .expectHeader()
+                .valueMatches("Content-Type", ".*charset=UTF-8.*")
                 .expectBody()
                 .jsonPath("$.status")
                 .isEqualTo("ERROR")
