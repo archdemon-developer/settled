@@ -113,10 +113,16 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+      keycloak-setup:
+        condition: service_completed_successfully
     environment:
       BASE_URL: http://backend:8080
+      KEYCLOAK_BASE_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
+      SETTLED_SYSTEM_KEY_FILE: /keys/settled-system.key
     volumes:
       - ./scripts:/scripts:ro
+      - ./.keys/settled-system.key:/keys/settled-system.key:ro
     command: ["node", "/scripts/seed-dev-data.mjs"]
     networks:
       - settled-network
@@ -135,8 +141,10 @@ services:
       SETTLED_ADMIN_PASSWORD: ${SETTLED_ADMIN_PASSWORD}
       SETTLED_WRITER_PASSWORD: ${SETTLED_WRITER_PASSWORD}
       SETTLED_READER_PASSWORD: ${SETTLED_READER_PASSWORD}
+      SETTLED_SYSTEM_CERT_FILE: /keys/settled-system.crt
     volumes:
       - ./scripts:/scripts:ro
+      - ./.keys/settled-system.crt:/keys/settled-system.crt:ro
     command: ["node", "/scripts/setup-keycloak.mjs"]
     networks:
       - settled-network

@@ -6,9 +6,13 @@
 //
 // Safe to re-run: everything is created if missing and brought back to the values below if it
 // already exists. Secrets and passwords come only from the environment (.env), never from this file.
+// The machine client's public certificate comes from SETTLED_SYSTEM_CERT_FILE (see
+// scripts/gen-dev-keys.sh); its private key is never read here.
 //
 // Waits (up to 2 minutes) for Keycloak to answer first, so it can be started together with the
 // stack, for example as a one-shot Docker Compose service.
+
+import { readFileSync } from "node:fs";
 
 const BASE = process.env.KEYCLOAK_BASE_URL ?? "http://localhost:8180";
 const REALM = "settled";
@@ -24,6 +28,8 @@ function required(name) {
 const ADMIN_USER = required("KEYCLOAK_ADMIN_USER");
 const ADMIN_PASSWORD = required("KEYCLOAK_ADMIN_PASSWORD");
 const GATEWAY_SECRET = required("KEYCLOAK_GATEWAY_CLIENT_SECRET");
+const SYSTEM_CERT_FILE =
+  process.env.SETTLED_SYSTEM_CERT_FILE ?? ".keys/settled-system.crt";
 
 const ROLES = [
   {
@@ -78,6 +84,7 @@ const REALM_SETTINGS = {
 
 const AUDIENCE_SCOPE = "settled-api";
 const REMOVED_CLIENT_SCOPES = ["email", "profile"];
+const SYSTEM_ROLES = ["LEDGER_READ", "LEDGER_WRITE"];
 
 let accessToken;
 
@@ -215,47 +222,22 @@ async function setupAudienceScope() {
   return scope;
 }
 
-async function setupGatewayClient(audienceScope) {
-  const rep = {
-    clientId: "settled-gateway",
-    name: "Settled Gateway",
-    description:
-      "Confidential client used by settled-gateway to sign users in. The only client with direct access grants.",
-    protocol: "openid-connect",
-    enabled: true,
-    publicClient: false,
-    clientAuthenticatorType: "client-secret",
-    secret: GATEWAY_SECRET,
-    standardFlowEnabled: false,
-    implicitFlowEnabled: false,
-    directAccessGrantsEnabled: true,
-    serviceAccountsEnabled: false,
-  };
+async function findClient(clientId) {
+  return (await getJson(`/${REALM}/clients?clientId=${clientId}`))[0];
+}
 
-  let found = (await getJson(`/${REALM}/clients?clientId=${rep.clientId}`))[0];
-  if (found) {
-    const current = await getJson(
-      `/${REALM}/clients/${found.id}/client-secret`,
-    );
-    if (current.value !== GATEWAY_SECRET) {
-      await kc("DELETE", `/${REALM}/clients/${found.id}`);
-      console.log(
-        `  deleted  client ${rep.clientId} (secret differs from .env)`,
-      );
-      found = undefined;
-    }
-  }
-  let id;
-  if (found) {
-    id = found.id;
-    await kc("PUT", `/${REALM}/clients/${id}`, rep);
+async function upsertClient(rep, existing) {
+  if (existing) {
+    await kc("PUT", `/${REALM}/clients/${existing.id}`, rep);
     console.log(`  updated  client ${rep.clientId}`);
-  } else {
-    await kc("POST", `/${REALM}/clients`, rep);
-    id = (await getJson(`/${REALM}/clients?clientId=${rep.clientId}`))[0].id;
-    console.log(`  created  client ${rep.clientId}`);
+    return existing.id;
   }
+  await kc("POST", `/${REALM}/clients`, rep);
+  console.log(`  created  client ${rep.clientId}`);
+  return (await findClient(rep.clientId)).id;
+}
 
+async function reconcileScopes(id, audienceScope) {
   const scopes = await getJson(`/${REALM}/clients/${id}/default-client-scopes`);
   for (const scope of scopes.filter((s) =>
     REMOVED_CLIENT_SCOPES.includes(s.name),
@@ -273,6 +255,82 @@ async function setupGatewayClient(audienceScope) {
     );
     console.log(`  added    default scope ${AUDIENCE_SCOPE}`);
   }
+}
+
+async function setupGatewayClient(audienceScope) {
+  const rep = {
+    clientId: "settled-gateway",
+    name: "Settled Gateway",
+    description:
+      "Confidential client used by settled-gateway to sign users in. The only client with direct access grants.",
+    protocol: "openid-connect",
+    enabled: true,
+    publicClient: false,
+    clientAuthenticatorType: "client-secret",
+    secret: GATEWAY_SECRET,
+    standardFlowEnabled: false,
+    implicitFlowEnabled: false,
+    directAccessGrantsEnabled: true,
+    serviceAccountsEnabled: false,
+  };
+
+  let existing = await findClient(rep.clientId);
+  if (existing) {
+    const current = await getJson(
+      `/${REALM}/clients/${existing.id}/client-secret`,
+    );
+    if (current.value !== GATEWAY_SECRET) {
+      await kc("DELETE", `/${REALM}/clients/${existing.id}`);
+      console.log(
+        `  deleted  client ${rep.clientId} (secret differs from .env)`,
+      );
+      existing = undefined;
+    }
+  }
+
+  const id = await upsertClient(rep, existing);
+  await reconcileScopes(id, audienceScope);
+}
+
+function certificateBody(file) {
+  return readFileSync(file, "utf8")
+    .replace(/-----(BEGIN|END) CERTIFICATE-----/g, "")
+    .replace(/\s+/g, "");
+}
+
+async function setupSystemClient(audienceScope, roleReps) {
+  const rep = {
+    clientId: "settled-system",
+    name: "Settled System",
+    description:
+      "Machine client. Authenticates with a signed JWT (private_key_jwt, RS256). Holds only the roles it needs.",
+    protocol: "openid-connect",
+    enabled: true,
+    publicClient: false,
+    clientAuthenticatorType: "client-jwt",
+    standardFlowEnabled: false,
+    implicitFlowEnabled: false,
+    directAccessGrantsEnabled: false,
+    serviceAccountsEnabled: true,
+    attributes: {
+      "use.jwks.url": "false",
+      "jwt.credential.certificate": certificateBody(SYSTEM_CERT_FILE),
+      "token.endpoint.auth.signing.alg": "RS256",
+    },
+  };
+
+  const id = await upsertClient(rep, await findClient(rep.clientId));
+  await reconcileScopes(id, audienceScope);
+
+  const serviceAccount = await getJson(
+    `/${REALM}/clients/${id}/service-account-user`,
+  );
+  await kc(
+    "POST",
+    `/${REALM}/users/${serviceAccount.id}/role-mappings/realm`,
+    SYSTEM_ROLES.map((name) => roleReps.get(name)),
+  );
+  console.log(`  roles    ${rep.clientId}: ${SYSTEM_ROLES.join(", ")}`);
 }
 
 async function setupUsers(roleReps) {
@@ -326,6 +384,7 @@ console.log("Audience scope");
 const audienceScope = await setupAudienceScope();
 console.log("Clients");
 await setupGatewayClient(audienceScope);
+await setupSystemClient(audienceScope, roleReps);
 console.log("Users");
 await setupUsers(roleReps);
 console.log("Done.");
