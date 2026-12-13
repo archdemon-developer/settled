@@ -2,8 +2,11 @@
 // Seeds development data through the public API, so every rule (balance, lifecycle,
 // validation) is enforced exactly as for a real client.
 //
-//   node scripts/seed-dev-data.mjs                 # against http://localhost:8080
-//   BASE_URL=http://localhost:3000 node scripts/seed-dev-data.mjs
+//   node --env-file=.env scripts/seed-dev-data.mjs         # against http://localhost:8080
+//   BASE_URL=http://localhost:3000 node --env-file=.env scripts/seed-dev-data.mjs
+//
+// The API requires a token, so the script signs in as the settled-system machine client
+// (private_key_jwt, see scripts/system-token.mjs) before it sends anything.
 //
 // Safe to re-run: accounts are matched by code and transactions by reference, and
 // anything that already exists is skipped.
@@ -11,8 +14,16 @@
 // Waits (up to 2 minutes) for the backend to report UP first, so it can be started
 // at the same time as the stack, for example as a one-shot Docker Compose service.
 
+import { fetchSystemToken } from "./system-token.mjs";
+
 const BASE = process.env.BASE_URL ?? "http://localhost:8080";
+const KEYCLOAK = process.env.KEYCLOAK_BASE_URL ?? "http://localhost:8180";
+const ISSUER = process.env.KEYCLOAK_ISSUER_URI;
+const KEY_FILE =
+  process.env.SETTLED_SYSTEM_KEY_FILE ?? ".keys/settled-system.key";
 const DAY = 86_400_000;
+
+let token;
 
 const ACCOUNTS = [
   { code: "CHK-1001", name: "Everyday Checking", type: "CHECKING" },
@@ -136,7 +147,11 @@ const TRANSACTIONS = [
 async function api(method, path, body) {
   const res = await fetch(BASE + path, {
     method,
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
   const json = await res.json().catch(() => ({}));
@@ -165,6 +180,18 @@ async function waitForBackend(timeoutMs = 120_000) {
     await new Promise((r) => setTimeout(r, 2000));
   }
   throw new Error(`backend not UP after ${timeoutMs / 1000}s`);
+}
+
+async function signIn() {
+  if (!ISSUER) {
+    throw new Error("KEYCLOAK_ISSUER_URI is not set (add it to .env)");
+  }
+  token = await fetchSystemToken({
+    tokenUrl: `${KEYCLOAK}/realms/settled/protocol/openid-connect/token`,
+    issuer: ISSUER,
+    keyFile: KEY_FILE,
+  });
+  console.log("Signed in as settled-system");
 }
 
 async function seedAccounts() {
@@ -239,6 +266,7 @@ async function seedTransactions(accountIds) {
 }
 
 await waitForBackend();
+await signIn();
 console.log(`Seeding ${BASE}`);
 console.log("Accounts");
 const accountIds = await seedAccounts();

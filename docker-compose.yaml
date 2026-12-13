@@ -43,6 +43,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      keycloak:
+        condition: service_healthy
     environment:
       POSTGRES_URL: ${POSTGRES_URL}
       POSTGRES_USERNAME: ${POSTGRES_USER}
@@ -50,7 +52,7 @@ services:
       REDIS_HOST: ${REDIS_HOST}
       REDIS_PORT: ${REDIS_PORT}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
-      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/settled/protocol/openid-connect/certs
       JAVA_OPTS: "-Xmx512m -Xms256m"
     healthcheck:
       test:
@@ -72,10 +74,25 @@ services:
     container_name: settled-keycloak
     command: start-dev
     environment:
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME}
+      KC_HEALTH_ENABLED: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/localhost/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r line <&3 && [[ "$$line" == *200* ]]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     ports:
-      - "8180:8080"
+      - "127.0.0.1:8180:8080"
     networks:
       - settled-network
   frontend:
@@ -96,11 +113,39 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+      keycloak-setup:
+        condition: service_completed_successfully
     environment:
       BASE_URL: http://backend:8080
+      KEYCLOAK_BASE_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
+      SETTLED_SYSTEM_KEY_FILE: /keys/settled-system.key
     volumes:
       - ./scripts:/scripts:ro
+      - ./.keys/settled-system.key:/keys/settled-system.key:ro
     command: ["node", "/scripts/seed-dev-data.mjs"]
+    networks:
+      - settled-network
+    restart: "no"
+  keycloak-setup:
+    image: node:26-slim
+    container_name: settled-keycloak-setup
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    environment:
+      KEYCLOAK_BASE_URL: http://keycloak:8080
+      KEYCLOAK_ADMIN_USER: ${KEYCLOAK_ADMIN_USER}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KEYCLOAK_GATEWAY_CLIENT_SECRET: ${KEYCLOAK_GATEWAY_CLIENT_SECRET}
+      SETTLED_ADMIN_PASSWORD: ${SETTLED_ADMIN_PASSWORD}
+      SETTLED_WRITER_PASSWORD: ${SETTLED_WRITER_PASSWORD}
+      SETTLED_READER_PASSWORD: ${SETTLED_READER_PASSWORD}
+      SETTLED_SYSTEM_CERT_FILE: /keys/settled-system.crt
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./.keys/settled-system.crt:/keys/settled-system.crt:ro
+    command: ["node", "/scripts/setup-keycloak.mjs"]
     networks:
       - settled-network
     restart: "no"

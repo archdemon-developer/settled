@@ -1,0 +1,38 @@
+meta {
+  name: Get token
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{keycloakUrl}}/realms/settled/protocol/openid-connect/token
+  body: formUrlEncoded
+  auth: none
+}
+
+body:form-urlencoded {
+  grant_type: password
+  client_id: settled-gateway
+  client_secret: {{gatewayClientSecret}}
+  username: writer
+  password: {{writerPassword}}
+}
+
+script:post-response {
+  if (res.status === 200) {
+    bru.setVar("accessToken", res.body.access_token);
+  }
+}
+
+tests {
+  test("200 OK", function () { expect(res.status).to.equal(200); });
+  test("access token returned", function () { expect(bru.getVar("accessToken")).to.be.a("string"); });
+}
+
+docs {
+  Signs in as the `writer` dev user (LEDGER_READ + LEDGER_WRITE) through the `settled-gateway` client and
+  stores the access token in `accessToken`. The collection script sends it on every request.
+  Tokens last 10 minutes: rerun this request when you start getting 401.
+  `gatewayClientSecret` and `writerPassword` are secret variables: set them once in the environment
+  (values come from KEYCLOAK_GATEWAY_CLIENT_SECRET and SETTLED_WRITER_PASSWORD in your .env).
+}

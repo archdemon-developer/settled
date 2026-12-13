@@ -73,14 +73,26 @@ Verified in the spike: the default audience is `account` and the Audience mapper
 
 Verified from documentation: sign-out does not revoke access tokens; offline tokens survive logout and do not expire unless limited (26.2 docs); DPoP is supported from 26.4; RFC 9068 requires `typ: at+jwt`; Spring Security's OAuth2 client documents private_key_jwt; Identity Platform's sign-in returns an ID and refresh token and its custom claims are limited to 1000 bytes.
 
-Not verified, to check before BE.1.2 closes:
+Verified in BE.1.3, against Keycloak 26.8.2 in Compose:
 
-- Which setting actually produced the 10 minute lifetime. We changed it in the Credentials tab. It should be set explicitly at realm or client level and re-measured as `exp - iat`.
+- The 10 minute lifetime is set explicitly at realm level (Access Token Lifespan) and measured as `exp - iat` = 600 on tokens for both `settled-gateway` and `settled-system`.
+- Removing `offline_access` from the default roles works: access tokens carry `LEDGER_*` roles, `default-roles-settled` and `uma_authorization`, and no `offline_access`.
+- The direct grant works for `settled-gateway` with the settings above, without a `totp` parameter.
+- The token header carries `typ: JWT`, not `at+jwt`.
+- Keycloak attaches the `email` and `profile` scopes to clients by default, which puts `email`, `name`, `given_name`, `family_name` and `preferred_username` into the access token. They are removed from both clients, so access tokens carry no personal claims.
+- The Compose host split works: the backend validates `iss` as `http://localhost:8180/realms/settled` (pinned with `KC_HOSTNAME`) and fetches keys from `http://keycloak:8080/...` with `jwk-set-uri`.
+- `private_key_jwt` works for `settled-system`: a 60 second RS256 assertion is accepted and the token reaches the ledger.
+- Observed: `refresh_expires_in` of 1800 matches the 30 minute SSO idle setting.
+- The direct grant is closed for `admin-cli` in the `settled` realm (`unauthorized_client`). The setup script closes it on every run.
+- The ledger's real decoder rejects a token with a tampered signature (`Invalid signature`) and a token from another realm (no matching key).
+- `docker compose down -v` followed by `up` rebuilds the realm and seeds the data with no manual steps.
+
+Not verified:
+
 - Refresh rotation behaviour with Max Reuse 0 on our Keycloak.
-- Which `typ` our tokens carry in the header.
-- That removing `offline_access` from the default roles has the intended effect.
-- That client_credentials issues no refresh token by default.
+- That `client_credentials` issues no refresh token for `settled-system`.
 - Keycloak's default SSO Session Idle and Max values (we set ours explicitly regardless).
-- That the direct grant works for the gateway client with the settings above, with and without a `totp` parameter.
+- The direct grant on the other built-in clients (only `admin-cli` was checked, the one that had it on).
+- That a token holding only `offline_access` and `uma_authorization` gets no ledger authority. This needs the role checks from BE.1.4.
 - Spring support for DPoP on the resource server.
 - That the ledger picks up a rotated signing key without a restart.
