@@ -8,13 +8,13 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.settled.configuration.TestAuthorities;
 import com.settled.configurations.SecurityConfiguration;
 import com.settled.enums.AccountStatus;
 import com.settled.enums.AccountType;
@@ -76,7 +76,7 @@ public class AccountControllerTests {
 
         mockMvc.perform(post("/api/v1/accounts")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .with(jwt())
+                        .with(TestAuthorities.allRoles())
                         .content("""
                     {
                         "code": "ACC001",
@@ -110,7 +110,9 @@ public class AccountControllerTests {
 
         when(accountService.getById(accountId)).thenReturn(accountResponse);
 
-        mockMvc.perform(get("/api/v1/accounts/" + accountId).with(jwt()).contentType(MediaType.APPLICATION_JSON))
+        mockMvc.perform(get("/api/v1/accounts/" + accountId)
+                        .with(TestAuthorities.allRoles())
+                        .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.code").value(200))
@@ -137,7 +139,9 @@ public class AccountControllerTests {
 
         when(accountService.getByCode("ACC001")).thenReturn(accountResponse);
 
-        mockMvc.perform(get("/api/v1/accounts/code/ACC001").with(jwt()).contentType(MediaType.APPLICATION_JSON))
+        mockMvc.perform(get("/api/v1/accounts/code/ACC001")
+                        .with(TestAuthorities.allRoles())
+                        .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.code").value(200))
@@ -163,7 +167,9 @@ public class AccountControllerTests {
         when(accountService.list(isNull(), isNull(), isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(accounts, pageable, 45));
 
-        mockMvc.perform(get("/api/v1/accounts").with(jwt()).contentType(MediaType.APPLICATION_JSON))
+        mockMvc.perform(get("/api/v1/accounts")
+                        .with(TestAuthorities.allRoles())
+                        .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.data[0].code").value("ACC001"))
@@ -178,7 +184,7 @@ public class AccountControllerTests {
         when(accountService.list(any(), any(), any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
 
         mockMvc.perform(get("/api/v1/accounts?status=ACTIVE&type=SAVINGS&code=CHK&page=1&size=5&sort=name,desc")
-                        .with(jwt()))
+                        .with(TestAuthorities.allRoles()))
                 .andExpect(status().isOk());
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
@@ -196,7 +202,7 @@ public class AccountControllerTests {
             delimiter = '|',
             value = {"size=0|size", "size=101|size", "page=-1|page", "sort=bogus|sort", "sort=name,sideways|sort"})
     void shouldRejectInvalidPagingParams(String query, String field) throws Exception {
-        mockMvc.perform(get("/api/v1/accounts?" + query).with(jwt()))
+        mockMvc.perform(get("/api/v1/accounts?" + query).with(TestAuthorities.allRoles()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.errorCode").value("VAL_003"))
                 .andExpect(jsonPath("$.error.field").value(field));
@@ -221,7 +227,7 @@ public class AccountControllerTests {
         when(accountService.archive(accountId)).thenReturn(archivedAccount);
 
         mockMvc.perform(put("/api/v1/accounts/" + accountId + "/archive")
-                        .with(jwt())
+                        .with(TestAuthorities.allRoles())
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
@@ -243,7 +249,7 @@ public class AccountControllerTests {
 
         mockMvc.perform(post("/api/v1/accounts")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .with(jwt())
+                        .with(TestAuthorities.allRoles())
                         .content("""
                 {
                     "code": "ACC001",
@@ -269,7 +275,9 @@ public class AccountControllerTests {
         when(accountService.getById(accountId))
                 .thenThrow(new ResourceNotFoundException(ErrorCode.ACCOUNT_NOT_FOUND, "Account not found"));
 
-        mockMvc.perform(get("/api/v1/accounts/" + accountId).with(jwt()).contentType(MediaType.APPLICATION_JSON))
+        mockMvc.perform(get("/api/v1/accounts/" + accountId)
+                        .with(TestAuthorities.allRoles())
+                        .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value("ERROR"))
                 .andExpect(jsonPath("$.code").value(404))
@@ -287,7 +295,7 @@ public class AccountControllerTests {
                 .build();
 
         mockMvc.perform(post("/api/v1/accounts")
-                        .with(jwt())
+                        .with(TestAuthorities.allRoles())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())

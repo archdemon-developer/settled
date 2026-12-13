@@ -34,9 +34,10 @@ Services throw a typed exception (`SettledException` and its subclasses `Resourc
 | Unreadable body, such as broken JSON or a bad enum value                                                     | 400, `VAL_002`                                                                                     |
 | Bad path or query value, such as a non-UUID id, an invalid `status` or an out-of-range `page` or `size`      | 400, `VAL_003`, with the parameter name in `field`                                                 |
 | Missing, invalid or expired bearer token (written by `SecurityErrorResponder`, not `GlobalExceptionHandler`) | 401, `AUTH_001`, generic message; the failure reason appears only in the `WWW-Authenticate` header |
+| Authenticated caller without the required role (`AccessDeniedException` from `@PreAuthorize`)                | 403, `AUTH_002`, generic message                                                                   |
 | Anything else                                                                                                | 500, `INTERNAL_ERROR`, with no internal message                                                    |
 
-Security failures happen in the filter chain before MVC, so `@ControllerAdvice` never sees them. `SecurityErrorResponder` writes the same envelope for them. 403 (`AUTH_002`) arrives with role checks in BE.1.4.
+Authentication failures happen in the filter chain before MVC, so `@ControllerAdvice` never sees them, and `SecurityErrorResponder` writes the same envelope for them. Role checks are different: `@PreAuthorize` throws `AccessDeniedException` inside the controller call, so `GlobalExceptionHandler` maps it to 403 `AUTH_002`, with its own handler ahead of the catch-all.
 
 Parser and framework messages are logged on the server and are never returned to the client.
 

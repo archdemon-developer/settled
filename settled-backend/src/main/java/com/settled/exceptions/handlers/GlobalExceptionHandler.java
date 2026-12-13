@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -79,6 +80,20 @@ public class GlobalExceptionHandler {
                 .build();
 
         HttpStatus status = ErrorCode.VALIDATION_ERROR.getHttpStatus();
+        return new ResponseEntity<>(ResponseWrapper.error(status.value(), errorDetails), status);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ResponseWrapper<?>> handleAccessDeniedException(AccessDeniedException ex) {
+        log.warn("Access denied: {}", ex.getMessage());
+
+        ErrorDetails errorDetails = ErrorDetails.builder()
+                .errorCode(ErrorCode.FORBIDDEN.getCode())
+                .message(ErrorCode.FORBIDDEN.getMessage())
+                .details("You do not have permission to access this resource")
+                .build();
+
+        HttpStatus status = ErrorCode.FORBIDDEN.getHttpStatus();
         return new ResponseEntity<>(ResponseWrapper.error(status.value(), errorDetails), status);
     }
 

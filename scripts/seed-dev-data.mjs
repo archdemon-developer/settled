@@ -5,7 +5,7 @@
 //   node --env-file=.env scripts/seed-dev-data.mjs         # against http://localhost:8080
 //   BASE_URL=http://localhost:3000 node --env-file=.env scripts/seed-dev-data.mjs
 //
-// The API requires a token, so the script signs in as the settled-system machine client
+// The API requires a token, so the script signs in as the settled-seed machine client
 // (private_key_jwt, see scripts/system-token.mjs) before it sends anything.
 //
 // Safe to re-run: accounts are matched by code and transactions by reference, and
@@ -190,8 +190,9 @@ async function signIn() {
     tokenUrl: `${KEYCLOAK}/realms/settled/protocol/openid-connect/token`,
     issuer: ISSUER,
     keyFile: KEY_FILE,
+    clientId: "settled-seed",
   });
-  console.log("Signed in as settled-system");
+  console.log("Signed in as settled-seed");
 }
 
 async function seedAccounts() {

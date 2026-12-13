@@ -2,7 +2,7 @@
 
 A double-entry ledger as a service. Settled records transactions against accounts that already exist, keeps every transaction balanced (total debits equal total credits), and never deletes history.
 
-**Status:** P0 (local development foundation) is complete. P1 (securing the ledger) is under way. The ledger now rejects every call without a valid token, and Keycloak runs in Compose with a realm that is built by a script. The gateway, the login page and the role checks are not built yet, so the UI cannot call the API for now. See [Architecture](#architecture) and [What is not built yet](#what-is-not-built-yet).
+**Status:** P0 (local development foundation) is complete. P1 (securing the ledger) is under way. The ledger now rejects every call without a valid token, checks a role on every endpoint, and Keycloak runs in Compose with a realm that is built by a script. The gateway and the login page are not built yet, so the UI cannot call the API for now. See [Architecture](#architecture) and [What is not built yet](#what-is-not-built-yet).
 
 ---
 
@@ -53,7 +53,7 @@ flowchart LR
   L --> P[("PostgreSQL")]
 ```
 
-The ledger is a resource server. It checks every request's JWT (signature, issuer, audience) and returns `401` with the standard error envelope if the token is missing or invalid. Only the health endpoints and, in dev, Swagger are open. Any valid token gets through today: the roles are mapped to authorities but nothing checks them yet.
+The ledger is a resource server. It checks every request's JWT (signature, issuer, audience) and returns `401` with the standard error envelope if the token is missing or invalid. Only the health endpoints and, in dev, Swagger are open. Every endpoint also requires one role (`LEDGER_READ`, `LEDGER_WRITE` or `LEDGER_ADMIN`, see [Endpoints](#endpoints)). A valid token without it gets `403` with error code `AUTH_002`.
 
 Callers that can get a token work. Bruno and the seed script both do. The browser UI cannot, because it has no login and sends no token. That gap is what the gateway closes.
 
@@ -170,7 +170,7 @@ Do not `source .env` in the terminal you run `docker compose` from. Variables ex
 ./scripts/gen-dev-keys.sh
 ```
 
-This creates a key pair in `.keys/` (gitignored). The private key signs the `settled-system` client's login. Keycloak only ever receives the public certificate. The script skips keys that already exist, so running it again is safe.
+This creates a key pair in `.keys/` (gitignored). The private key signs the machine clients' logins (`settled-system` and the dev-only `settled-seed`). Keycloak only ever receives the public certificate. The script skips keys that already exist, so running it again is safe.
 
 ### 3. Start the stack
 
@@ -203,7 +203,7 @@ The next `up` rebuilds everything, because the realm is created by a script, not
 
 ### 4. Dummy data
 
-A one-shot `seed` container starts once the backend is healthy and the Keycloak setup has finished. It signs in as the `settled-system` client, loads some dummy data through the public API (8 accounts of every type, 12 transactions: 10 posted, 2 drafts) and exits. It is safe to re-run, because anything that already exists is skipped. You can also run it by hand against a running stack:
+A one-shot `seed` container starts once the backend is healthy and the Keycloak setup has finished. It signs in as the dev-only `settled-seed` client (creating accounts needs `LEDGER_ADMIN`), loads some dummy data through the public API (8 accounts of every type, 12 transactions: 10 posted, 2 drafts) and exits. It is safe to re-run, because anything that already exists is skipped. You can also run it by hand against a running stack:
 
 ```bash
 node --env-file=.env scripts/seed-dev-data.mjs
@@ -219,14 +219,15 @@ This is for local development only.
 docker compose run --rm keycloak-setup
 ```
 
-| Who                        | Roles                                         | How it logs in                               |
-| -------------------------- | --------------------------------------------- | -------------------------------------------- |
-| `admin` (user)             | `LEDGER_READ`, `LEDGER_WRITE`, `LEDGER_ADMIN` | password, from `SETTLED_ADMIN_PASSWORD`      |
-| `writer` (user)            | `LEDGER_READ`, `LEDGER_WRITE`                 | password, from `SETTLED_WRITER_PASSWORD`     |
-| `reader` (user)            | `LEDGER_READ`                                 | password, from `SETTLED_READER_PASSWORD`     |
-| `settled-system` (machine) | `LEDGER_READ`, `LEDGER_WRITE`                 | signed JWT, using `.keys/settled-system.key` |
+| Who                                | Roles                                         | How it logs in                               |
+| ---------------------------------- | --------------------------------------------- | -------------------------------------------- |
+| `admin` (user)                     | `LEDGER_READ`, `LEDGER_WRITE`, `LEDGER_ADMIN` | password, from `SETTLED_ADMIN_PASSWORD`      |
+| `writer` (user)                    | `LEDGER_READ`, `LEDGER_WRITE`                 | password, from `SETTLED_WRITER_PASSWORD`     |
+| `reader` (user)                    | `LEDGER_READ`                                 | password, from `SETTLED_READER_PASSWORD`     |
+| `settled-system` (machine)         | `LEDGER_READ`, `LEDGER_WRITE`                 | signed JWT, using `.keys/settled-system.key` |
+| `settled-seed` (machine, dev only) | `LEDGER_READ`, `LEDGER_WRITE`, `LEDGER_ADMIN` | signed JWT, using `.keys/settled-system.key` |
 
-Users sign in through the `settled-gateway` client, the only client with password sign-in enabled. Machine callers use `settled-system`, which has no secret to leak: it proves itself with a signed request.
+Users sign in through the `settled-gateway` client, the only client with password sign-in enabled. Machine callers use `settled-system`, which has no secret to leak: it proves itself with a signed request. `settled-seed` is the same kind of client with all three roles, for the seed script only. It exists in dev and must not be created in production.
 
 Get a machine token and call the API:
 
@@ -255,11 +256,12 @@ A transaction is built up in steps, the way accounting systems do it, and is loc
 
 Nothing is deleted. Statuses are `DRAFT`, `POSTED` and `REVERSED`.
 
-Every request needs a token. Get one as shown in [Keycloak and tokens](#keycloak-and-tokens), then:
+Every request needs a token with the right role. Get one as shown in [Keycloak and tokens](#keycloak-and-tokens), then:
 
 ```bash
-# 0. Get a token (valid for 10 minutes)
-TOKEN=$(node --env-file=.env scripts/system-token.mjs)
+# 0. Get a token (valid for 10 minutes). Creating accounts needs LEDGER_ADMIN, which only
+#    the dev-only settled-seed client holds, so ask for that one.
+TOKEN=$(SETTLED_CLIENT_ID=settled-seed node --env-file=.env scripts/system-token.mjs)
 
 # 1. Create two accounts
 curl -X POST localhost:8080/api/v1/accounts -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -283,20 +285,20 @@ curl -X POST localhost:8080/api/v1/transactions/<txn-id>/post -H "Authorization:
 
 ### Endpoints
 
-| Method | Path                                 | Purpose                                                                                 |
-| ------ | ------------------------------------ | --------------------------------------------------------------------------------------- |
-| POST   | `/api/v1/accounts`                   | Create an account                                                                       |
-| GET    | `/api/v1/accounts`                   | List accounts (paged, sortable; filter by `status`, `type`, `code` prefix)              |
-| GET    | `/api/v1/accounts/{id}`              | Get an account by id                                                                    |
-| GET    | `/api/v1/accounts/code/{code}`       | Get an account by code                                                                  |
-| PUT    | `/api/v1/accounts/{id}/archive`      | Archive an account                                                                      |
-| POST   | `/api/v1/transactions`               | Create a draft transaction                                                              |
-| GET    | `/api/v1/transactions`               | List transactions (paged, sortable; filter by `status`, date range, `reference` prefix) |
-| GET    | `/api/v1/transactions/{id}`          | Get a transaction                                                                       |
-| POST   | `/api/v1/transactions/{id}/postings` | Add a posting to a draft transaction                                                    |
-| POST   | `/api/v1/transactions/{id}/post`     | Post a balanced draft transaction                                                       |
+| Method | Path                                 | Role           | Purpose                                                                                 |
+| ------ | ------------------------------------ | -------------- | --------------------------------------------------------------------------------------- |
+| POST   | `/api/v1/accounts`                   | `LEDGER_ADMIN` | Create an account                                                                       |
+| GET    | `/api/v1/accounts`                   | `LEDGER_READ`  | List accounts (paged, sortable; filter by `status`, `type`, `code` prefix)              |
+| GET    | `/api/v1/accounts/{id}`              | `LEDGER_READ`  | Get an account by id                                                                    |
+| GET    | `/api/v1/accounts/code/{code}`       | `LEDGER_READ`  | Get an account by code                                                                  |
+| PUT    | `/api/v1/accounts/{id}/archive`      | `LEDGER_ADMIN` | Archive an account                                                                      |
+| POST   | `/api/v1/transactions`               | `LEDGER_WRITE` | Create a draft transaction                                                              |
+| GET    | `/api/v1/transactions`               | `LEDGER_READ`  | List transactions (paged, sortable; filter by `status`, date range, `reference` prefix) |
+| GET    | `/api/v1/transactions/{id}`          | `LEDGER_READ`  | Get a transaction                                                                       |
+| POST   | `/api/v1/transactions/{id}/postings` | `LEDGER_WRITE` | Add a posting to a draft transaction                                                    |
+| POST   | `/api/v1/transactions/{id}/post`     | `LEDGER_WRITE` | Post a balanced draft transaction                                                       |
 
-All of them need a valid Bearer token. A missing or invalid token returns `401` with error code `AUTH_001`. Roles are not enforced yet, so any valid token works.
+All of them need a valid Bearer token. A missing or invalid token returns `401` with error code `AUTH_001`. A valid token without the role in the table returns `403` with error code `AUTH_002`. No role implies another, so a caller that writes and also reads needs both. A request with a bad body from a caller without the role gets `400` first, because the request is validated before the role is checked.
 
 Request and response schemas, and per-endpoint status codes, are in Swagger UI. A [Bruno](https://www.usebruno.com/) collection with ready-made requests and checks is in `settled-api-collection/`. Open that folder with **Open Collection**, fill in the two secret variables of the `local` environment, run the `00 Setup` folder (it gets a token for you), and read the collection's README.
 
@@ -362,7 +364,7 @@ Every response uses the same envelope.
 }
 ```
 
-Errors carry a machine-readable `errorCode` and a human-readable `message`; validation errors also list each failing field. This includes authentication errors: a missing or invalid token returns `401` in the same envelope with `AUTH_001`.
+Errors carry a machine-readable `errorCode` and a human-readable `message`; validation errors also list each failing field. This includes authentication and authorization errors: a missing or invalid token returns `401` in the same envelope with `AUTH_001`, and a missing role returns `403` with `AUTH_002`.
 
 ```json
 {
@@ -394,7 +396,7 @@ mvn spotless:apply    # format code
 mvn verify            # tests, Spotless check, JaCoCo coverage gate (90% line coverage)
 ```
 
-Integration tests run against a real PostgreSQL container with the real Flyway migrations; there is no in-memory database in the test path. The security tests run a stub key server and sign their own tokens, so they need no Keycloak.
+Integration tests run against a real PostgreSQL container with the real Flyway migrations; there is no in-memory database in the test path. The security tests run a stub key server and sign their own tokens, so they need no Keycloak. `AuthorizationMatrixTests` checks every endpoint against every role and fails if a controller method has no role rule.
 
 ### Frontend
 
@@ -413,7 +415,6 @@ npm run build         # type-check + production build
 ## What is not built yet
 
 - The gateway, the login page and browser sessions. Until they exist the UI cannot call the API. The design is in [Architecture](#architecture) and ADRs 0012, 0013 and 0014.
-- Role checks. The ledger maps `LEDGER_*` roles to authorities, but no endpoint requires one yet, so any valid token works. A `403` response for a missing role does not exist yet either.
 - The Keycloak proxy for machine token requests, and closing the ledger's published port.
 - Idempotent posting. The `idempotency_keys` table exists, but nothing reads or writes it yet.
 - Reversals of posted transactions

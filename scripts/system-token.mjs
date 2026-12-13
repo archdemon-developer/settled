@@ -65,6 +65,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     tokenUrl: `${base}/realms/settled/protocol/openid-connect/token`,
     issuer,
     keyFile: process.env.SETTLED_SYSTEM_KEY_FILE ?? ".keys/settled-system.key",
+    clientId: process.env.SETTLED_CLIENT_ID ?? "settled-system",
   });
   console.log(token);
 }
