@@ -2,7 +2,7 @@
 
 A double-entry ledger as a service. Settled records transactions against accounts that already exist, keeps every transaction balanced (total debits equal total credits), and never deletes history.
 
-**Status:** P0 (local development foundation) is complete. P1 (securing the ledger) has started: the authentication design is in [Architecture](#architecture), but none of it is built yet. Idempotent posting, reversals and everything after that are also ahead; see [What is not built yet](#what-is-not-built-yet).
+**Status:** P0 (local development foundation) is complete. P1 (securing the ledger) is under way. The ledger now rejects every call without a valid token, and Keycloak runs in Compose with a realm that is built by a script. The gateway, the login page and the role checks are not built yet, so the UI cannot call the API for now. See [Architecture](#architecture) and [What is not built yet](#what-is-not-built-yet).
 
 ---
 
@@ -11,6 +11,7 @@ A double-entry ledger as a service. Settled records transactions against account
 | Layer               | Technology                                                           |
 | ------------------- | -------------------------------------------------------------------- |
 | Backend             | Java 25, Spring Boot 4.1, Spring Data JPA, Flyway, springdoc-openapi |
+| Security            | Spring Security (OAuth2 resource server, JWT), Keycloak 26 in dev    |
 | Database            | PostgreSQL (UUID primary keys, `NUMERIC(19,4)` money, `TIMESTAMPTZ`) |
 | Frontend            | Vue 3.5, TypeScript 6.0, Vite 8, Pinia, Vue Router, Tailwind CSS 4   |
 | Tests               | JUnit 5, Mockito, Testcontainers (PostgreSQL), Vitest                |
@@ -23,12 +24,13 @@ A double-entry ledger as a service. Settled records transactions against account
 
 ```
 settled/
-├── settled-backend/     Spring Boot service (controllers, services, repositories, Flyway migrations)
-├── settled-ui/          Vue 3 single-page app, served by nginx in Docker
-├── bruno/               Bruno API collection for trying the endpoints
-├── scripts/             Development helpers (seed-dev-data.mjs)
-├── docker-compose.yaml  Local stack: postgres, redis, backend, seed, frontend
-├── .github/             CI workflow and issue/PR templates
+├── settled-backend/        Spring Boot service (controllers, services, repositories, security, Flyway migrations)
+├── settled-ui/             Vue 3 single-page app, served by nginx in Docker
+├── settled-api-collection/ Bruno API collection for trying the endpoints
+├── scripts/                Development helpers: seed-dev-data.mjs, setup-keycloak.mjs, system-token.mjs, gen-dev-keys.sh
+├── docs/adr/               Architecture decision records
+├── docker-compose.yaml     Local stack: postgres, redis, keycloak, keycloak-setup, backend, seed, frontend
+├── .github/                CI workflow and issue/PR templates
 ├── LICENSE
 └── README.md
 ```
@@ -39,20 +41,25 @@ settled/
 
 Decisions behind this section are recorded in [docs/adr](docs/adr/README.md).
 
-### Today (P0)
+### Today
 
 ```mermaid
 flowchart LR
   B["Browser"] --> N["nginx :3000<br/>serves the UI, proxies /api/"]
-  N --> L["Ledger API :8080<br/>Spring Boot"]
+  N -->|"no token, so 401"| L["Ledger API :8080<br/>validates JWTs"]
+  M["Machine callers<br/>Bearer token"] --> L
+  M -->|"token request"| K["Keycloak :8180"]
+  L -->|"public keys, JWKS"| K
   L --> P[("PostgreSQL")]
 ```
 
-There is no authentication. Anyone who can reach the backend can call the API.
+The ledger is a resource server. It checks every request's JWT (signature, issuer, audience) and returns `401` with the standard error envelope if the token is missing or invalid. Only the health endpoints and, in dev, Swagger are open. Any valid token gets through today: the roles are mapped to authorities but nothing checks them yet.
+
+Callers that can get a token work. Bruno and the seed script both do. The browser UI cannot, because it has no login and sends no token. That gap is what the gateway closes.
 
 ### Planned (P1): auth behind a single gateway
 
-Designed, not built. See [ADR 0012](docs/adr/0012-authentication-and-authorization.md) (tokens and roles), [ADR 0013](docs/adr/0013-edge-gateway-and-browser-sessions.md) (gateway and browser sessions) and [ADR 0014](docs/adr/0014-token-design.md) (token settings).
+Designed, not built, apart from the Keycloak and ledger parts described above. See [ADR 0012](docs/adr/0012-authentication-and-authorization.md) (tokens and roles), [ADR 0013](docs/adr/0013-edge-gateway-browser-sessions.md) (gateway and browser sessions) and [ADR 0014](docs/adr/0014-token-design.md) (token settings).
 
 ```mermaid
 flowchart TB
@@ -83,7 +90,7 @@ flowchart TB
 | 4   | The proxy exposes `/realms/settled` only. The admin console and management port stay private. |
 | 5   | The gateway signs users in via a `LoginProvider` adapter and keeps their tokens server-side.  |
 | 6   | The gateway relays the Bearer token to the ledger.                                            |
-| 7   | The ledger fetches Keycloak's public keys to verify token signatures.                         |
+| 7   | The ledger fetches Keycloak's public keys to verify token signatures. Built.                  |
 | 8   | The ledger reads and writes its data.                                                         |
 
 #### Login and request flow
@@ -116,7 +123,7 @@ sequenceDiagram
 - **The ledger always validates the token itself**, whoever sent it. The gateway is never the only check.
 - **The token contract is what ties the pieces together.** Any issuer must provide `iss`, an `aud` the ledger is configured to accept (`settled-api` on Keycloak), a stable `sub`, and a role claim yielding `LEDGER_*` authorities. There are three roles, `LEDGER_READ`, `LEDGER_WRITE` and `LEDGER_ADMIN`, and none implies another. Keycloak access tokens last 10 minutes.
 - **The issuer is swappable.** The same configuration keys are used in every profile and only the values change: `application-dev.yaml` holds the Keycloak values, and `application-gcp.yaml` is a keys-only placeholder. Moving human login to Google Identity Platform means a configuration change plus its `LoginProvider` adapter. Machine login would need a different mechanism, so the GCP issuer is not decided.
-- **Direct access is closed.** The ledger is not reachable except through the gateway, enforced by network configuration.
+- **Direct access is closed.** The ledger is not reachable except through the gateway, enforced by network configuration. Not yet true locally: Compose still publishes port 8080.
 
 ---
 
@@ -125,42 +132,37 @@ sequenceDiagram
 ### Prerequisites
 
 - Docker with Docker Compose v2 (`docker compose`, with a space)
-- Only if you run things outside Docker: Java 25, Maven 3.9+, Node.js 26
+- OpenSSL, to generate the dev keys and secrets
+- Node.js 26, to run the helper scripts from your own shell (the seed and the Keycloak setup run in containers)
+- Only if you run things outside Docker: Java 25, Maven 3.9+
 
 ### 1. Create a `.env` file at the repository root
 
-Compose reads these variables:
+Compose reads these variables. `.env` is never committed.
 
 ```bash
-#Postgres
 POSTGRES_DB=settled
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=change-me
 POSTGRES_URL=jdbc:postgresql://postgres:5432/settled
-
-#Redis
 REDIS_HOST=redis
 REDIS_PORT=6379
-
-#Keycloak configs
 KEYCLOAK_ADMIN_USER=admin
 KEYCLOAK_ADMIN_PASSWORD=change-me
 KEYCLOAK_HOSTNAME=http://localhost:8180
 KEYCLOAK_ISSUER_URI=http://localhost:8180/realms/settled
 KEYCLOAK_JWK_SET_URI=http://localhost:8180/realms/settled/protocol/openid-connect/certs
 KEYCLOAK_GATEWAY_CLIENT_SECRET=<64 hex characters, see below>
-
-#keycloak secrets
 SETTLED_ADMIN_PASSWORD=change-me
 SETTLED_WRITER_PASSWORD=change-me
 SETTLED_READER_PASSWORD=change-me
 ```
 
-Generate the gateway client secret once with `openssl rand -hex 32` and paste the result as the value. `.env` is not a shell script, so do not write `$(openssl ...)` in it: Compose and Node read it as plain text, and Bash would produce a different value each time. Every secret and password comes from this file; nothing is hardcoded and the setup refuses to start without them.
+The Postgres healthcheck in `docker-compose.yaml` is hard-coded to user `postgres` and database `settled`, so keep those two values as shown or the backend will never start.
+
+Generate the gateway client secret once with `openssl rand -hex 32` and paste the result as the value. `.env` is not a shell script, so do not write `$(openssl ...)` in it: Compose and Node read it as plain text, and Bash would produce a different value each time. Every secret and password comes from this file. Nothing is hardcoded, and the Keycloak setup refuses to start without them.
 
 Do not `source .env` in the terminal you run `docker compose` from. Variables exported in your shell override `.env` in Compose, so a stale value can survive after you fix the file.
-
-The Postgres healthcheck in `docker-compose.yaml` is hard-coded to user `postgres` and database `settled`, so keep those two values as shown or the backend will never start.
 
 ### 2. Generate the machine client's keys
 
@@ -168,7 +170,7 @@ The Postgres healthcheck in `docker-compose.yaml` is hard-coded to user `postgre
 ./scripts/gen-dev-keys.sh
 ```
 
-This creates a key pair in `.keys/` (gitignored). The private key signs the `settled-system` client's login; Keycloak only ever receives the public certificate. The script skips keys that already exist, so rerunning it is safe.
+This creates a key pair in `.keys/` (gitignored). The private key signs the `settled-system` client's login. Keycloak only ever receives the public certificate. The script skips keys that already exist, so running it again is safe.
 
 ### 3. Start the stack
 
@@ -182,33 +184,49 @@ docker compose up --build
 | Backend API | http://localhost:8080/api/v1          |
 | Swagger UI  | http://localhost:8080/swagger-ui.html |
 | Health      | http://localhost:8080/actuator/health |
+| Keycloak    | http://localhost:8180                 |
 | PostgreSQL  | localhost:5432                        |
 
-The frontend's nginx proxies `/api/` to the backend, so the browser only talks to port 3000.
+Keycloak listens on `127.0.0.1` only. Its admin console logs in with `KEYCLOAK_ADMIN_USER` and `KEYCLOAK_ADMIN_PASSWORD`.
 
-Flyway applies the migrations in `settled-backend/src/main/resources/db/migration` on startup. To wipe the database and start clean:
+The frontend's nginx proxies `/api/` to the backend, so the browser only talks to port 3000. Until the gateway exists the UI has no login, so its API calls are rejected with `401`.
+
+Swagger is a dev-profile feature, and dev is the default profile. To use it, press **Authorize** and paste a token (see [Keycloak and tokens](#keycloak-and-tokens)).
+
+Flyway applies the migrations in `settled-backend/src/main/resources/db/migration` on startup. To wipe the database and the Keycloak realm and start clean:
 
 ```bash
 docker compose down -v
 ```
 
+The next `up` rebuilds everything, because the realm is created by a script, not kept in a volume.
+
 ### 4. Dummy data
 
-A one-shot `seed` container starts once the backend is healthy, loads some dummy data through the public API (8 accounts of every type, 12 transactions: 10 posted, 2 drafts) and exits. It is safe to re-run, because anything that already exists is skipped. You can also run it by hand against a running stack:
+A one-shot `seed` container starts once the backend is healthy and the Keycloak setup has finished. It signs in as the `settled-system` client, loads some dummy data through the public API (8 accounts of every type, 12 transactions: 10 posted, 2 drafts) and exits. It is safe to re-run, because anything that already exists is skipped. You can also run it by hand against a running stack:
 
 ```bash
-node scripts/seed-dev-data.mjs
+node --env-file=.env scripts/seed-dev-data.mjs
 ```
 
 This is for local development only.
 
----
+### Keycloak and tokens
 
-## Keycloak and tokens
+`docker compose up -d` starts Keycloak, then a one-shot `keycloak-setup` container builds the `settled` realm: the roles, the clients and the dev users. Only after that does `seed` run. The script is idempotent, so you can also rerun it against a running stack:
 
-`docker compose up -d` starts Keycloak, then a one-shot `keycloak-setup` container builds the `settled` realm (roles, clients, dev users). Only after that does `seed` load the dummy data. The realm lives in the script, not in a volume, so `docker compose down -v` is safe: the next `up` rebuilds it.
+```bash
+docker compose run --rm keycloak-setup
+```
 
-Dev users are `admin`, `writer` and `reader`, with the passwords from your `.env`.
+| Who                        | Roles                                         | How it logs in                               |
+| -------------------------- | --------------------------------------------- | -------------------------------------------- |
+| `admin` (user)             | `LEDGER_READ`, `LEDGER_WRITE`, `LEDGER_ADMIN` | password, from `SETTLED_ADMIN_PASSWORD`      |
+| `writer` (user)            | `LEDGER_READ`, `LEDGER_WRITE`                 | password, from `SETTLED_WRITER_PASSWORD`     |
+| `reader` (user)            | `LEDGER_READ`                                 | password, from `SETTLED_READER_PASSWORD`     |
+| `settled-system` (machine) | `LEDGER_READ`, `LEDGER_WRITE`                 | signed JWT, using `.keys/settled-system.key` |
+
+Users sign in through the `settled-gateway` client, the only client with password sign-in enabled. Machine callers use `settled-system`, which has no secret to leak: it proves itself with a signed request.
 
 Get a machine token and call the API:
 
@@ -217,13 +235,15 @@ TOKEN=$(node --env-file=.env scripts/system-token.mjs)
 curl -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/accounts
 ```
 
-The token comes from the `settled-system` client, which logs in by signing a request with the private key in `.keys/`. It has `LEDGER_READ` and `LEDGER_WRITE`, and lasts 10 minutes.
+Tokens last 10 minutes. The access token carries roles and the audience `settled-api`, and no personal data.
 
 Keycloak gotchas:
 
-- The ledger checks the issuer by its public name (`localhost:8180`) but fetches the signing keys from inside Docker (`keycloak:8080`). That is why the issuer and JWK URIs differ.
+- The ledger checks the issuer by its public name (`localhost:8180`) but fetches the signing keys from inside Docker (`keycloak:8080`). That is why the issuer and the JWK set URI differ. If the API returns `401` with no `error="invalid_token"` in the `WWW-Authenticate` header, the backend probably cannot reach the key endpoint.
+- `docker compose down -v` removes the realm. The next `up` rebuilds it, and your `.env` secrets and the keys in `.keys/` still apply.
 - Keycloak's port is published on `127.0.0.1` only.
-- If the API returns 401 with no `error="invalid_token"` in the `WWW-Authenticate` header, the backend probably cannot reach the key endpoint.
+
+---
 
 ## How a transaction works
 
@@ -235,25 +255,30 @@ A transaction is built up in steps, the way accounting systems do it, and is loc
 
 Nothing is deleted. Statuses are `DRAFT`, `POSTED` and `REVERSED`.
 
+Every request needs a token. Get one as shown in [Keycloak and tokens](#keycloak-and-tokens), then:
+
 ```bash
+# 0. Get a token (valid for 10 minutes)
+TOKEN=$(node --env-file=.env scripts/system-token.mjs)
+
 # 1. Create two accounts
-curl -X POST localhost:8080/api/v1/accounts -H 'Content-Type: application/json' \
+curl -X POST localhost:8080/api/v1/accounts -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"code":"CHK001","name":"Main Checking","type":"CHECKING"}'
-curl -X POST localhost:8080/api/v1/accounts -H 'Content-Type: application/json' \
+curl -X POST localhost:8080/api/v1/accounts -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"code":"SAV001","name":"Savings","type":"SAVINGS"}'
 
 # 2. Create a draft transaction
-curl -X POST localhost:8080/api/v1/transactions -H 'Content-Type: application/json' \
+curl -X POST localhost:8080/api/v1/transactions -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"reference":"TXN-001","description":"Move to savings","postedAt":"2026-11-03T10:00:00.000Z"}'
 
 # 3. Add a debit and a credit (use the ids returned above)
-curl -X POST localhost:8080/api/v1/transactions/<txn-id>/postings -H 'Content-Type: application/json' \
+curl -X POST localhost:8080/api/v1/transactions/<txn-id>/postings -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"accountId":"<chk-id>","amount":"100.00","direction":"DEBIT"}'
-curl -X POST localhost:8080/api/v1/transactions/<txn-id>/postings -H 'Content-Type: application/json' \
+curl -X POST localhost:8080/api/v1/transactions/<txn-id>/postings -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"accountId":"<sav-id>","amount":"100.00","direction":"CREDIT"}'
 
 # 4. Post it
-curl -X POST localhost:8080/api/v1/transactions/<txn-id>/post
+curl -X POST localhost:8080/api/v1/transactions/<txn-id>/post -H "Authorization: Bearer $TOKEN"
 ```
 
 ### Endpoints
@@ -271,7 +296,9 @@ curl -X POST localhost:8080/api/v1/transactions/<txn-id>/post
 | POST   | `/api/v1/transactions/{id}/postings` | Add a posting to a draft transaction                                                    |
 | POST   | `/api/v1/transactions/{id}/post`     | Post a balanced draft transaction                                                       |
 
-Request and response schemas, and per-endpoint status codes, are in Swagger UI. A [Bruno](https://www.usebruno.com/) collection with ready-made requests and checks is in `bruno/`; open that folder with **Open Collection** and read its README.
+All of them need a valid Bearer token. A missing or invalid token returns `401` with error code `AUTH_001`. Roles are not enforced yet, so any valid token works.
+
+Request and response schemas, and per-endpoint status codes, are in Swagger UI. A [Bruno](https://www.usebruno.com/) collection with ready-made requests and checks is in `settled-api-collection/`. Open that folder with **Open Collection**, fill in the two secret variables of the `local` environment, run the `00 Setup` folder (it gets a token for you), and read the collection's README.
 
 ### Paging, sorting and filtering
 
@@ -292,10 +319,10 @@ Filters combine with AND. Every sort also orders by `id`, so pages never overlap
 
 ```bash
 # the two newest posted transactions
-curl 'localhost:8080/api/v1/transactions?status=POSTED&size=2&sort=postedAt,desc'
+curl -H "Authorization: Bearer $TOKEN" 'localhost:8080/api/v1/transactions?status=POSTED&size=2&sort=postedAt,desc'
 
 # savings accounts whose code starts with SAV, second page of 5
-curl 'localhost:8080/api/v1/accounts?type=SAVINGS&code=SAV&size=5&page=1'
+curl -H "Authorization: Bearer $TOKEN" 'localhost:8080/api/v1/accounts?type=SAVINGS&code=SAV&size=5&page=1'
 ```
 
 A list response adds `paginationInfo` next to `data`:
@@ -335,7 +362,7 @@ Every response uses the same envelope.
 }
 ```
 
-Errors carry a machine-readable `errorCode` and a human-readable `message`; validation errors also list each failing field.
+Errors carry a machine-readable `errorCode` and a human-readable `message`; validation errors also list each failing field. This includes authentication errors: a missing or invalid token returns `401` in the same envelope with `AUTH_001`.
 
 ```json
 {
@@ -367,7 +394,7 @@ mvn spotless:apply    # format code
 mvn verify            # tests, Spotless check, JaCoCo coverage gate (90% line coverage)
 ```
 
-Integration tests run against a real PostgreSQL container with the real Flyway migrations; there is no in-memory database in the test path.
+Integration tests run against a real PostgreSQL container with the real Flyway migrations; there is no in-memory database in the test path. The security tests run a stub key server and sign their own tokens, so they need no Keycloak.
 
 ### Frontend
 
@@ -385,7 +412,9 @@ npm run build         # type-check + production build
 
 ## What is not built yet
 
-- Authentication and authorization, including the gateway and the Keycloak setup. The design is in [Architecture](#architecture) and ADRs 0012, 0013 and 0014.
+- The gateway, the login page and browser sessions. Until they exist the UI cannot call the API. The design is in [Architecture](#architecture) and ADRs 0012, 0013 and 0014.
+- Role checks. The ledger maps `LEDGER_*` roles to authorities, but no endpoint requires one yet, so any valid token works. A `403` response for a missing role does not exist yet either.
+- The Keycloak proxy for machine token requests, and closing the ledger's published port.
 - Idempotent posting. The `idempotency_keys` table exists, but nothing reads or writes it yet.
 - Reversals of posted transactions
 - Account balances and per-account ledger views
