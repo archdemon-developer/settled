@@ -8,24 +8,11 @@
         <version>4.2.0</version>
         <relativePath/>
     </parent>
-    <groupId>com.settled</groupId>
+    <groupId>com.settled.backend</groupId>
     <artifactId>settled-backend</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>Settled - A ledger as a service</name>
     <description>Settled is a comprehensive ledger solution which has all features a ledger will have</description>
-    <url/>
-    <licenses>
-        <license/>
-    </licenses>
-    <developers>
-        <developer/>
-    </developers>
-    <scm>
-        <connection/>
-        <developerConnection/>
-        <tag/>
-        <url/>
-    </scm>
     <properties>
         <java.version>25</java.version>
         <datasource-micrometer.version>2.2.1</datasource-micrometer.version>
@@ -183,10 +170,10 @@
                         </goals>
                         <configuration>
                             <excludes>
-                                <exclude>com/settled/Application.class</exclude>
-                                <exclude>com/settled/models/*</exclude>
-                                <exclude>com/settled/repositories/*</exclude>
-                                <exclude>com/settled/exceptions/*</exclude>
+                                <exclude>com/settled/backend/Application.class</exclude>
+                                <exclude>com/settled/backend/models/*</exclude>
+                                <exclude>com/settled/backend/repositories/*</exclude>
+                                <exclude>com/settled/backend/exceptions/*</exclude>
                             </excludes>
                         </configuration>
                     </execution>
@@ -197,10 +184,10 @@
                         </goals>
                         <configuration>
                             <excludes>
-                                <exclude>com/settled/Application.class</exclude>
-                                <exclude>com/settled/models/*</exclude>
-                                <exclude>com/settled/repositories/*</exclude>
-                                <exclude>com/settled/exceptions/*</exclude>
+                                <exclude>com/settled/backend/Application.class</exclude>
+                                <exclude>com/settled/backend/models/*</exclude>
+                                <exclude>com/settled/backend/repositories/*</exclude>
+                                <exclude>com/settled/backend/exceptions/*</exclude>
                             </excludes>
                             <rules>
                                 <rule>

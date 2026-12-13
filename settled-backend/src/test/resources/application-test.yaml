@@ -24,7 +24,7 @@ spring:
 logging:
   level:
     root: INFO
-    com.settled: DEBUG
+    com.settled.backend: DEBUG
 
 management:
   endpoints:
