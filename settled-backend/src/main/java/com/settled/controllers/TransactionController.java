@@ -27,6 +27,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,6 +45,7 @@ public class TransactionController {
     private final LedgerService ledgerService;
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('LEDGER_WRITE')")
     @Operation(
             summary = "Create transaction",
             description =
@@ -67,6 +69,7 @@ public class TransactionController {
     }
 
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('LEDGER_READ')")
     @Operation(
             summary = "Get transaction by ID",
             description =
@@ -80,6 +83,7 @@ public class TransactionController {
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('LEDGER_READ')")
     @Operation(summary = "List transactions")
     @ApiResponse(responseCode = "200", description = "Page of transactions")
     @ApiResponse(responseCode = "400", description = "Invalid page, size, sort or filter value")
@@ -107,6 +111,7 @@ public class TransactionController {
     }
 
     @PostMapping(value = "/{id}/post", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('LEDGER_WRITE')")
     @Operation(
             summary = "Mark transaction as posted",
             description =
@@ -127,6 +132,7 @@ public class TransactionController {
             value = "/{id}/postings",
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('LEDGER_WRITE')")
     @Operation(
             summary = "Add posting to transaction",
             description =

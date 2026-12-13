@@ -24,6 +24,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,6 +42,7 @@ public class AccountController {
     private final AccountService accountService;
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('LEDGER_ADMIN')")
     @Operation(
             summary = "Create account",
             description = "Creates a new account with a unique code. Accounts are the foundation of the ledger.")
@@ -63,6 +65,7 @@ public class AccountController {
     }
 
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('LEDGER_READ')")
     @Operation(summary = "Get account by ID")
     @ApiResponse(responseCode = "200", description = "Account found")
     @ApiResponse(responseCode = "404", description = "Account not found")
@@ -73,6 +76,7 @@ public class AccountController {
     }
 
     @GetMapping(value = "/code/{code}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('LEDGER_READ')")
     @Operation(summary = "Get account by code")
     @ApiResponse(responseCode = "200", description = "Account found")
     @ApiResponse(responseCode = "404", description = "Account not found")
@@ -83,6 +87,7 @@ public class AccountController {
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('LEDGER_READ')")
     @Operation(summary = "List accounts")
     @ApiResponse(responseCode = "200", description = "Page of accounts")
     @ApiResponse(responseCode = "400", description = "Invalid page, size, sort or filter value")
@@ -104,6 +109,7 @@ public class AccountController {
     }
 
     @PutMapping(value = "/{id}/archive", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('LEDGER_ADMIN')")
     @Operation(summary = "Archive account")
     @ApiResponse(responseCode = "200", description = "Account archived")
     @ApiResponse(responseCode = "404", description = "Account not found")

@@ -6,7 +6,7 @@
 //
 // Safe to re-run: everything is created if missing and brought back to the values below if it
 // already exists. Secrets and passwords come only from the environment (.env), never from this file.
-// The machine client's public certificate comes from SETTLED_SYSTEM_CERT_FILE (see
+// The machine clients' public certificate comes from SETTLED_SYSTEM_CERT_FILE (see
 // scripts/gen-dev-keys.sh); its private key is never read here.
 //
 // Waits (up to 2 minutes) for Keycloak to answer first, so it can be started together with the
@@ -39,12 +39,12 @@ const ROLES = [
   {
     name: "LEDGER_WRITE",
     description:
-      "Create and modify accounts and transactions, and post them. Does not include read access, so grant both.",
+      "Create transactions, add postings and post them. Does not include read access, so grant both.",
   },
   {
     name: "LEDGER_ADMIN",
     description:
-      "Administrative operations on the ledger. Does not include read or write access.",
+      "Create and archive accounts, reverse transactions and read the audit log. Does not include read or write access.",
   },
 ];
 
@@ -72,6 +72,23 @@ const USERS = [
   },
 ];
 
+const MACHINE_CLIENTS = [
+  {
+    clientId: "settled-system",
+    name: "Settled System",
+    description:
+      "Machine client. Authenticates with a signed JWT (private_key_jwt, RS256). Holds only the roles it needs.",
+    roles: ["LEDGER_READ", "LEDGER_WRITE"],
+  },
+  {
+    clientId: "settled-seed",
+    name: "Settled Seed",
+    description:
+      "Development only. Loads dummy data through the API, which needs to create accounts. Do not create this client in production.",
+    roles: ["LEDGER_READ", "LEDGER_WRITE", "LEDGER_ADMIN"],
+  },
+];
+
 const REALM_SETTINGS = {
   realm: REALM,
   enabled: true,
@@ -84,7 +101,6 @@ const REALM_SETTINGS = {
 
 const AUDIENCE_SCOPE = "settled-api";
 const REMOVED_CLIENT_SCOPES = ["email", "profile"];
-const SYSTEM_ROLES = ["LEDGER_READ", "LEDGER_WRITE"];
 
 let accessToken;
 
@@ -161,8 +177,11 @@ async function setupRoles() {
   const reps = new Map();
   for (const role of ROLES) {
     const res = await kc("POST", `/${REALM}/roles`, role, [409]);
+    if (res.status === 409) {
+      await kc("PUT", `/${REALM}/roles/${role.name}`, role);
+    }
     console.log(
-      `  ${res.status === 409 ? "exists  " : "created "} ${role.name}`,
+      `  ${res.status === 409 ? "updated " : "created "} ${role.name}`,
     );
     reps.set(role.name, await getJson(`/${REALM}/roles/${role.name}`));
   }
@@ -298,12 +317,11 @@ function certificateBody(file) {
     .replace(/\s+/g, "");
 }
 
-async function setupSystemClient(audienceScope, roleReps) {
+async function setupMachineClient(spec, audienceScope, roleReps) {
   const rep = {
-    clientId: "settled-system",
-    name: "Settled System",
-    description:
-      "Machine client. Authenticates with a signed JWT (private_key_jwt, RS256). Holds only the roles it needs.",
+    clientId: spec.clientId,
+    name: spec.name,
+    description: spec.description,
     protocol: "openid-connect",
     enabled: true,
     publicClient: false,
@@ -328,9 +346,9 @@ async function setupSystemClient(audienceScope, roleReps) {
   await kc(
     "POST",
     `/${REALM}/users/${serviceAccount.id}/role-mappings/realm`,
-    SYSTEM_ROLES.map((name) => roleReps.get(name)),
+    spec.roles.map((name) => roleReps.get(name)),
   );
-  console.log(`  roles    ${rep.clientId}: ${SYSTEM_ROLES.join(", ")}`);
+  console.log(`  roles    ${rep.clientId}: ${spec.roles.join(", ")}`);
 }
 
 async function closeBuiltInClients() {
@@ -395,7 +413,9 @@ console.log("Audience scope");
 const audienceScope = await setupAudienceScope();
 console.log("Clients");
 await setupGatewayClient(audienceScope);
-await setupSystemClient(audienceScope, roleReps);
+for (const spec of MACHINE_CLIENTS) {
+  await setupMachineClient(spec, audienceScope, roleReps);
+}
 await closeBuiltInClients();
 console.log("Users");
 await setupUsers(roleReps);

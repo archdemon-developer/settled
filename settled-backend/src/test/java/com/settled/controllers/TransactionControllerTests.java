@@ -9,10 +9,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.settled.configuration.TestAuthorities;
 import com.settled.configurations.SecurityConfiguration;
 import com.settled.enums.ErrorCode;
 import com.settled.enums.PostingDirection;
@@ -92,7 +92,7 @@ class TransactionControllerTests {
         mockMvc.perform(post("/api/v1/transactions")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request))
-                        .with(jwt()))
+                        .with(TestAuthorities.allRoles()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.code").value(201))
@@ -121,7 +121,7 @@ class TransactionControllerTests {
 
         mockMvc.perform(get("/api/v1/transactions")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .with(jwt()))
+                        .with(TestAuthorities.allRoles()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].reference").value("TXN001"))
                 .andExpect(jsonPath("$.paginationInfo.totalElements").value(45))
@@ -144,7 +144,7 @@ class TransactionControllerTests {
 
         mockMvc.perform(get("/api/v1/transactions?status=DRAFT&postedFrom=2026-11-01T00:00:00Z"
                                 + "&postedTo=2026-11-30T23:59:59Z&reference=TXN&page=2&size=10&sort=reference,asc")
-                        .with(jwt()))
+                        .with(TestAuthorities.allRoles()))
                 .andExpect(status().isOk());
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
@@ -175,7 +175,7 @@ class TransactionControllerTests {
                 "postedTo=2026-11-01|postedTo"
             })
     void shouldRejectInvalidListParams(String query, String field) throws Exception {
-        mockMvc.perform(get("/api/v1/transactions?" + query).with(jwt()))
+        mockMvc.perform(get("/api/v1/transactions?" + query).with(TestAuthorities.allRoles()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.errorCode").value("VAL_003"))
                 .andExpect(jsonPath("$.error.field").value(field));
@@ -208,7 +208,7 @@ class TransactionControllerTests {
 
         mockMvc.perform(get("/api/v1/transactions/" + txnId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .with(jwt()))
+                        .with(TestAuthorities.allRoles()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.code").value(200))
@@ -246,7 +246,7 @@ class TransactionControllerTests {
 
         mockMvc.perform(post("/api/v1/transactions/" + txnId + "/post")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .with(jwt()))
+                        .with(TestAuthorities.allRoles()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.code").value(200))
@@ -289,7 +289,7 @@ class TransactionControllerTests {
         mockMvc.perform(post("/api/v1/transactions/" + txnId + "/postings")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request))
-                        .with(jwt()))
+                        .with(TestAuthorities.allRoles()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.code").value(201))
@@ -310,7 +310,7 @@ class TransactionControllerTests {
 
         mockMvc.perform(get("/api/v1/transactions/" + txnId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .with(jwt()))
+                        .with(TestAuthorities.allRoles()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value("ERROR"))
                 .andExpect(jsonPath("$.code").value(404))
@@ -336,7 +336,7 @@ class TransactionControllerTests {
 
         mockMvc.perform(post("/api/v1/transactions/" + txnId + "/postings")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .with(jwt())
+                        .with(TestAuthorities.allRoles())
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value("ERROR"))
@@ -356,7 +356,7 @@ class TransactionControllerTests {
 
         mockMvc.perform(post("/api/v1/transactions")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .with(jwt())
+                        .with(TestAuthorities.allRoles())
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
@@ -395,7 +395,7 @@ class TransactionControllerTests {
 
         mockMvc.perform(post("/api/v1/transactions/" + txnId + "/postings")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .with(jwt())
+                        .with(TestAuthorities.allRoles())
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.postings[0].amount").value("100.50"));

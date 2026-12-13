@@ -5,6 +5,7 @@ import com.settled.configuration.PostgresContainerTestConfiguration;
 import com.settled.configuration.TestJwtIssuer;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
@@ -64,6 +65,59 @@ public class SecurityIntegrationTests {
         String token = new TestJwtIssuer().token("settled-api", Instant.now().plusSeconds(300), List.of("LEDGER_READ"));
 
         assertListAccountsRejected(token);
+    }
+
+    @Test
+    public void testListAccounts_withOnlyKeycloakRoles_returnsForbidden() {
+        String token = issuer.token(
+                "settled-api",
+                Instant.now().plusSeconds(300),
+                List.of("default-roles-settled", "offline_access", "uma_authorization"));
+
+        assertForbiddenEnvelope(client.get()
+                .uri("/api/v1/accounts")
+                .headers(headers -> headers.setBearerAuth(token))
+                .exchange());
+    }
+
+    @Test
+    public void testListAccounts_withWriteRoleOnly_returnsForbidden() {
+        String token = issuer.token("settled-api", Instant.now().plusSeconds(300), List.of("LEDGER_WRITE"));
+
+        assertForbiddenEnvelope(client.get()
+                .uri("/api/v1/accounts")
+                .headers(headers -> headers.setBearerAuth(token))
+                .exchange());
+    }
+
+    @Test
+    public void testCreateAccount_withReadRoleOnly_returnsForbidden() {
+        String token = issuer.token("settled-api", Instant.now().plusSeconds(300), List.of("LEDGER_READ"));
+
+        assertForbiddenEnvelope(client.post()
+                .uri("/api/v1/accounts")
+                .headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("code", "ACC001", "name", "Cash", "type", "SAVINGS"))
+                .exchange());
+    }
+
+    private void assertForbiddenEnvelope(RestTestClient.ResponseSpec response) {
+        response.expectStatus()
+                .isForbidden()
+                .expectHeader()
+                .doesNotExist("Set-Cookie")
+                .expectHeader()
+                .contentTypeCompatibleWith(MediaType.APPLICATION_JSON)
+                .expectBody()
+                .jsonPath("$.status")
+                .isEqualTo("ERROR")
+                .jsonPath("$.code")
+                .isEqualTo(403)
+                .jsonPath("$.error.errorCode")
+                .isEqualTo("AUTH_002")
+                .jsonPath("$.requestId")
+                .isNotEmpty();
     }
 
     private void assertListAccountsRejected(String token) {
