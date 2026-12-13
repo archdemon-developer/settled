@@ -2,12 +2,22 @@ headers {
   Accept: application/json
 }
 
+script:pre-request {
+  const token = bru.getVar("accessToken");
+  if (token) {
+    req.setHeader("Authorization", "Bearer " + token);
+  }
+}
+
 docs {
   Settled API collection.
 
   1. Start the stack (`docker compose up -d`; the `seed` service loads the dummy data) and pick the `local` environment.
-  2. Run the `00 Setup` folder with the Runner. It checks health and loads the seeded ids into
-     variables (accountId, txnId, ...). Do this once per Bruno session.
-  3. Everything else now works. Requests that change data use `scratch*` ids from the Create
+  2. First time only: in the environment settings, fill in the two secret values, `gatewayClientSecret`
+     and `writerPassword` (from KEYCLOAK_GATEWAY_CLIENT_SECRET and SETTLED_WRITER_PASSWORD in your .env).
+  3. Run the `00 Setup` folder with the Runner. It checks health, gets a token, and loads the seeded ids into
+     variables (accountId, txnId, ...). Do this once per Bruno session. Tokens last 10 minutes: rerun
+     `Get token` if you start getting 401.
+  4. Everything else now works. Requests that change data use `scratch*` ids from the Create
      requests, so they never touch seeded data.
 }

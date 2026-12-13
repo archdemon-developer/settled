@@ -333,6 +333,17 @@ async function setupSystemClient(audienceScope, roleReps) {
   console.log(`  roles    ${rep.clientId}: ${SYSTEM_ROLES.join(", ")}`);
 }
 
+async function closeBuiltInClients() {
+  const adminCli = await findClient("admin-cli");
+  if (adminCli?.directAccessGrantsEnabled) {
+    await kc("PUT", `/${REALM}/clients/${adminCli.id}`, {
+      ...adminCli,
+      directAccessGrantsEnabled: false,
+    });
+    console.log("  closed   direct access grants on admin-cli");
+  }
+}
+
 async function setupUsers(roleReps) {
   for (const spec of USERS) {
     const find = async () =>
@@ -385,6 +396,7 @@ const audienceScope = await setupAudienceScope();
 console.log("Clients");
 await setupGatewayClient(audienceScope);
 await setupSystemClient(audienceScope, roleReps);
+await closeBuiltInClients();
 console.log("Users");
 await setupUsers(roleReps);
 console.log("Done.");

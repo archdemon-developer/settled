@@ -132,26 +132,45 @@ sequenceDiagram
 Compose reads these variables:
 
 ```bash
-# Postgres
-POSTGRES_USER=settled
-POSTGRES_PASSWORD=settled123
+#Postgres
 POSTGRES_DB=settled
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=change-me
 POSTGRES_URL=jdbc:postgresql://postgres:5432/settled
 
-# Redis
+#Redis
 REDIS_HOST=redis
 REDIS_PORT=6379
 
-#keycloak
+#Keycloak configs
 KEYCLOAK_ADMIN_USER=admin
-KEYCLOAK_ADMIN_PASSWORD=admin
+KEYCLOAK_ADMIN_PASSWORD=change-me
+KEYCLOAK_HOSTNAME=http://localhost:8180
 KEYCLOAK_ISSUER_URI=http://localhost:8180/realms/settled
 KEYCLOAK_JWK_SET_URI=http://localhost:8180/realms/settled/protocol/openid-connect/certs
+KEYCLOAK_GATEWAY_CLIENT_SECRET=<64 hex characters, see below>
+
+#keycloak secrets
+SETTLED_ADMIN_PASSWORD=change-me
+SETTLED_WRITER_PASSWORD=change-me
+SETTLED_READER_PASSWORD=change-me
 ```
+
+Generate the gateway client secret once with `openssl rand -hex 32` and paste the result as the value. `.env` is not a shell script, so do not write `$(openssl ...)` in it: Compose and Node read it as plain text, and Bash would produce a different value each time. Every secret and password comes from this file; nothing is hardcoded and the setup refuses to start without them.
+
+Do not `source .env` in the terminal you run `docker compose` from. Variables exported in your shell override `.env` in Compose, so a stale value can survive after you fix the file.
 
 The Postgres healthcheck in `docker-compose.yaml` is hard-coded to user `postgres` and database `settled`, so keep those two values as shown or the backend will never start.
 
-### 2. Start the stack
+### 2. Generate the machine client's keys
+
+```bash
+./scripts/gen-dev-keys.sh
+```
+
+This creates a key pair in `.keys/` (gitignored). The private key signs the `settled-system` client's login; Keycloak only ever receives the public certificate. The script skips keys that already exist, so rerunning it is safe.
+
+### 3. Start the stack
 
 ```bash
 docker compose up --build
@@ -173,7 +192,7 @@ Flyway applies the migrations in `settled-backend/src/main/resources/db/migratio
 docker compose down -v
 ```
 
-### 3. Dummy data
+### 4. Dummy data
 
 A one-shot `seed` container starts once the backend is healthy, loads some dummy data through the public API (8 accounts of every type, 12 transactions: 10 posted, 2 drafts) and exits. It is safe to re-run, because anything that already exists is skipped. You can also run it by hand against a running stack:
 
@@ -184,6 +203,27 @@ node scripts/seed-dev-data.mjs
 This is for local development only.
 
 ---
+
+## Keycloak and tokens
+
+`docker compose up -d` starts Keycloak, then a one-shot `keycloak-setup` container builds the `settled` realm (roles, clients, dev users). Only after that does `seed` load the dummy data. The realm lives in the script, not in a volume, so `docker compose down -v` is safe: the next `up` rebuilds it.
+
+Dev users are `admin`, `writer` and `reader`, with the passwords from your `.env`.
+
+Get a machine token and call the API:
+
+```bash
+TOKEN=$(node --env-file=.env scripts/system-token.mjs)
+curl -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/accounts
+```
+
+The token comes from the `settled-system` client, which logs in by signing a request with the private key in `.keys/`. It has `LEDGER_READ` and `LEDGER_WRITE`, and lasts 10 minutes.
+
+Keycloak gotchas:
+
+- The ledger checks the issuer by its public name (`localhost:8180`) but fetches the signing keys from inside Docker (`keycloak:8080`). That is why the issuer and JWK URIs differ.
+- Keycloak's port is published on `127.0.0.1` only.
+- If the API returns 401 with no `error="invalid_token"` in the `WWW-Authenticate` header, the backend probably cannot reach the key endpoint.
 
 ## How a transaction works
 

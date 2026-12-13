@@ -1,5 +1,6 @@
 vars {
   baseUrl: http://localhost:8080
+  keycloakUrl: http://localhost:8180
   seedCheckingCode: CHK-1001
   seedSavingsCode: SAV-2001
   seedArchivedCode: SAV-9001
@@ -7,4 +8,7 @@ vars {
   seedDraftRef: SEED-011
   seedUnbalancedRef: SEED-012
 }
-
+vars:secret [
+  gatewayClientSecret,
+  writerPassword
+]
