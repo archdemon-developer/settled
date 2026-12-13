@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: settled-gateway
+
+settled:
+  gateway:
+    ledger-url: ${LEDGER_URL}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
