@@ -2,21 +2,22 @@
 
 A double-entry ledger as a service. Settled records transactions against accounts that already exist, keeps every transaction balanced (total debits equal total credits), and never deletes history.
 
-**Status:** P0 (local development foundation) is complete. P1 (securing the ledger) is under way. The ledger now rejects every call without a valid token, checks a role on every endpoint, and Keycloak runs in Compose with a realm that is built by a script. The gateway and the login page are not built yet, so the UI cannot call the API for now. See [Architecture](#architecture) and [What is not built yet](#what-is-not-built-yet).
+**Status:** P0 (local development foundation) is complete. P1 (securing the ledger) is under way. The ledger now rejects every call without a valid token, checks a role on every endpoint, and Keycloak runs in Compose with a realm that is built by a script. The gateway now sits in front of the ledger and routes API calls to it. Login and browser sessions are not built yet, so the UI cannot call the API for now. See [Architecture](#architecture) and [What is not built yet](#what-is-not-built-yet).
 
 ---
 
 ## Stack
 
-| Layer               | Technology                                                           |
-| ------------------- | -------------------------------------------------------------------- |
-| Backend             | Java 25, Spring Boot 4.1, Spring Data JPA, Flyway, springdoc-openapi |
-| Security            | Spring Security (OAuth2 resource server, JWT), Keycloak 26 in dev    |
-| Database            | PostgreSQL (UUID primary keys, `NUMERIC(19,4)` money, `TIMESTAMPTZ`) |
-| Frontend            | Vue 3.5, TypeScript 6.0, Vite 8, Pinia, Vue Router, Tailwind CSS 4   |
-| Tests               | JUnit 5, Mockito, Testcontainers (PostgreSQL), Vitest                |
-| Tooling             | Maven, Spotless (Palantir Java Format), JaCoCo, ESLint, Prettier     |
-| Local orchestration | Docker Compose                                                       |
+| Layer               | Technology                                                             |
+| ------------------- | ---------------------------------------------------------------------- |
+| Backend             | Java 25, Spring Boot 4.2, Spring Data JPA, Flyway, springdoc-openapi   |
+| Gateway             | Spring Cloud Gateway Server MVC (Spring Cloud 2026.0), Spring Boot 4.2 |
+| Security            | Spring Security (OAuth2 resource server, JWT), Keycloak 26 in dev      |
+| Database            | PostgreSQL (UUID primary keys, `NUMERIC(19,4)` money, `TIMESTAMPTZ`)   |
+| Frontend            | Vue 3.5, TypeScript 6.0, Vite 8, Pinia, Vue Router, Tailwind CSS 4     |
+| Tests               | JUnit 5, Mockito, Testcontainers (PostgreSQL), Vitest                  |
+| Tooling             | Maven, Spotless (Palantir Java Format), JaCoCo, ESLint, Prettier       |
+| Local orchestration | Docker Compose                                                         |
 
 ---
 
@@ -25,11 +26,12 @@ A double-entry ledger as a service. Settled records transactions against account
 ```
 settled/
 ├── settled-backend/        Spring Boot service (controllers, services, repositories, security, Flyway migrations)
+├── settled-gateway/        Spring Cloud Gateway service: routing, request IDs, clean upstream errors
 ├── settled-ui/             Vue 3 single-page app, served by nginx in Docker
 ├── settled-api-collection/ Bruno API collection for trying the endpoints
 ├── scripts/                Development helpers: seed-dev-data.mjs, setup-keycloak.mjs, system-token.mjs, gen-dev-keys.sh
 ├── docs/adr/               Architecture decision records
-├── docker-compose.yaml     Local stack: postgres, redis, keycloak, keycloak-setup, backend, seed, frontend
+├── docker-compose.yaml     Local stack: postgres, redis, keycloak, keycloak-setup, backend, gateway, seed, frontend
 ├── .github/                CI workflow and issue/PR templates
 ├── LICENSE
 └── README.md
@@ -46,8 +48,9 @@ Decisions behind this section are recorded in [docs/adr](docs/adr/README.md).
 ```mermaid
 flowchart LR
   B["Browser"] --> N["nginx :3000<br/>serves the UI, proxies /api/"]
-  N -->|"no token, so 401"| L["Ledger API :8080<br/>validates JWTs"]
-  M["Machine callers<br/>Bearer token"] --> L
+  N -->|"no token, so 401"| L["Ledger API<br/>validates JWTs"]
+  M["Machine callers<br/>Bearer token"] --> G["Gateway :8080<br/>routes /api/**"]
+  G --> L
   M -->|"token request"| K["Keycloak :8180"]
   L -->|"public keys, JWKS"| K
   L --> P[("PostgreSQL")]
@@ -55,11 +58,13 @@ flowchart LR
 
 The ledger is a resource server. It checks every request's JWT (signature, issuer, audience) and returns `401` with the standard error envelope if the token is missing or invalid. Only the health endpoints and, in dev, Swagger are open. Every endpoint also requires one role (`LEDGER_READ`, `LEDGER_WRITE` or `LEDGER_ADMIN`, see [Endpoints](#endpoints)). A valid token without it gets `403` with error code `AUTH_002`.
 
-Callers that can get a token work. Bruno and the seed script both do. The browser UI cannot, because it has no login and sends no token. That gap is what the gateway closes.
+Callers that can get a token work. Bruno and the seed script both do. The browser UI cannot, because it has no login and sends no token. That gap is what the gateway's login closes.
+
+The gateway is the first piece of that. Machine callers reach the ledger through it on port 8080. It routes `/api/**` and the Swagger paths to the ledger, passes `Authorization` and `Idempotency-Key` through, and answers in the standard error envelope when the ledger cannot: `503` with `GW_001` if it is unreachable, `504` with `GW_002` if it does not answer in time (2 seconds to connect, 10 to respond). The browser path is unchanged: nginx still calls the ledger directly over the Docker network until the login exists.
 
 ### Planned (P1): auth behind a single gateway
 
-Designed, not built, apart from the Keycloak and ledger parts described above. See [ADR 0012](docs/adr/0012-authentication-and-authorization.md) (tokens and roles), [ADR 0013](docs/adr/0013-edge-gateway-browser-sessions.md) (gateway and browser sessions) and [ADR 0014](docs/adr/0014-token-design.md) (token settings).
+Designed, not built, apart from the Keycloak and ledger parts described above and the gateway's routing (rows 2 and 6 below). See [ADR 0012](docs/adr/0012-authentication-and-authorization.md) (tokens and roles), [ADR 0013](docs/adr/0013-edge-gateway-browser-sessions.md) (gateway and browser sessions) and [ADR 0014](docs/adr/0014-token-design.md) (token settings).
 
 ```mermaid
 flowchart TB
@@ -85,11 +90,11 @@ flowchart TB
 | #   | What happens                                                                                  |
 | --- | --------------------------------------------------------------------------------------------- |
 | 1   | The browser holds only an `HttpOnly` session cookie. It never sees a token.                   |
-| 2   | A machine caller sends its Bearer token to the gateway. The gateway passes it through.        |
+| 2   | A machine caller sends its Bearer token to the gateway. The gateway passes it through. Built. |
 | 3   | A machine caller gets its token from Keycloak with a signed JWT. There is no shared secret.   |
 | 4   | The proxy exposes `/realms/settled` only. The admin console and management port stay private. |
 | 5   | The gateway signs users in via a `LoginProvider` adapter and keeps their tokens server-side.  |
-| 6   | The gateway relays the Bearer token to the ledger.                                            |
+| 6   | The gateway relays the Bearer token to the ledger. Built.                                     |
 | 7   | The ledger fetches Keycloak's public keys to verify token signatures. Built.                  |
 | 8   | The ledger reads and writes its data.                                                         |
 
@@ -119,11 +124,11 @@ sequenceDiagram
 
 - **We do not write authentication.** The identity provider (Keycloak in dev) checks the credentials and issues the tokens. The ledger is a resource server: it validates the JWT (signature, issuer, audience) and maps the role claim to `LEDGER_*` authorities. It has no login, no passwords and no sessions.
 - **The login form is ours, in the Vue app.** It posts the credentials to the gateway over HTTPS. The gateway signs in at the identity provider through a `LoginProvider` adapter, one per provider, and keeps the tokens. The browser only ever receives a session cookie. This uses the provider's password sign-in, so there is no redirect to a provider-hosted page, and MFA support depends on the provider.
-- **The gateway is the only way in** for every caller, human or machine. It holds no domain logic: routing, login and session only. Today it has one route, to the ledger. Extracted services later add routes.
+- **The gateway is the only way in** for every caller, human or machine. It holds no domain logic: routing, login and session only. Today it routes `/api/**` and the Swagger paths, both to the ledger. It tags every request with an `X-Request-ID` (it keeps a valid one from the caller, otherwise it makes a UUID), sends it on to the ledger and returns it in the response. It exposes only `/actuator/health`. Extracted services later add routes.
 - **The ledger always validates the token itself**, whoever sent it. The gateway is never the only check.
 - **The token contract is what ties the pieces together.** Any issuer must provide `iss`, an `aud` the ledger is configured to accept (`settled-api` on Keycloak), a stable `sub`, and a role claim yielding `LEDGER_*` authorities. There are three roles, `LEDGER_READ`, `LEDGER_WRITE` and `LEDGER_ADMIN`, and none implies another. Keycloak access tokens last 10 minutes.
 - **The issuer is swappable.** The same configuration keys are used in every profile and only the values change: `application-dev.yaml` holds the Keycloak values, and `application-gcp.yaml` is a keys-only placeholder. Moving human login to Google Identity Platform means a configuration change plus its `LoginProvider` adapter. Machine login would need a different mechanism, so the GCP issuer is not decided.
-- **Direct access is closed.** The ledger is not reachable except through the gateway, enforced by network configuration. Not yet true locally: Compose still publishes port 8080.
+- **Direct access is closed.** The ledger is not reachable except through the gateway, enforced by network configuration. Locally, Compose publishes port 8080 for the gateway only, not for the ledger. The UI's nginx and the seed container still call the ledger directly over the Docker network, which moves behind the gateway later.
 
 ---
 
@@ -178,18 +183,18 @@ This creates a key pair in `.keys/` (gitignored). The private key signs the mach
 docker compose up --build
 ```
 
-| Service     | URL                                   |
-| ----------- | ------------------------------------- |
-| Frontend    | http://localhost:3000                 |
-| Backend API | http://localhost:8080/api/v1          |
-| Swagger UI  | http://localhost:8080/swagger-ui.html |
-| Health      | http://localhost:8080/actuator/health |
-| Keycloak    | http://localhost:8180                 |
-| PostgreSQL  | localhost:5432                        |
+| Service       | URL                                   |
+| ------------- | ------------------------------------- |
+| Frontend      | http://localhost:3000                 |
+| API (gateway) | http://localhost:8080/api/v1          |
+| Swagger UI    | http://localhost:8080/swagger-ui.html |
+| Health        | http://localhost:8080/actuator/health |
+| Keycloak      | http://localhost:8180                 |
+| PostgreSQL    | localhost:5432                        |
 
 Keycloak listens on `127.0.0.1` only. Its admin console logs in with `KEYCLOAK_ADMIN_USER` and `KEYCLOAK_ADMIN_PASSWORD`.
 
-The frontend's nginx proxies `/api/` to the backend, so the browser only talks to port 3000. Until the gateway exists the UI has no login, so its API calls are rejected with `401`.
+Port 8080 is the gateway. The ledger's own port is not published. The frontend's nginx proxies `/api/` to the ledger over the Docker network, so the browser only talks to port 3000. Until the gateway's login exists the UI has no token, so its API calls are rejected with `401`. Health on 8080 is the gateway's own.
 
 Swagger is a dev-profile feature, and dev is the default profile. To use it, press **Authorize** and paste a token (see [Keycloak and tokens](#keycloak-and-tokens)).
 
@@ -398,6 +403,15 @@ mvn verify            # tests, Spotless check, JaCoCo coverage gate (90% line co
 
 Integration tests run against a real PostgreSQL container with the real Flyway migrations; there is no in-memory database in the test path. The security tests run a stub key server and sign their own tokens, so they need no Keycloak. `AuthorizationMatrixTests` checks every endpoint against every role and fails if a controller method has no role rule.
 
+### Gateway
+
+```bash
+cd settled-gateway
+mvn verify            # tests, Spotless check, JaCoCo coverage gate (90% line coverage)
+```
+
+The gateway tests start the gateway and a small stub that stands in for the ledger, so they need neither Docker nor Keycloak. They cover pass-through of the auth headers, request IDs, the Swagger routes, unrouted paths returning `404`, and the `503` and `504` errors.
+
 ### Frontend
 
 ```bash
@@ -414,8 +428,9 @@ npm run build         # type-check + production build
 
 ## What is not built yet
 
-- The gateway, the login page and browser sessions. Until they exist the UI cannot call the API. The design is in [Architecture](#architecture) and ADRs 0012, 0013 and 0014.
-- The Keycloak proxy for machine token requests, and closing the ledger's published port.
+- The gateway's login, the login page and browser sessions. Until they exist the UI cannot call the API. The gateway today only routes. The design is in [Architecture](#architecture) and ADRs 0012, 0013 and 0014.
+- The Keycloak proxy for machine token requests, and sending the UI and the seed through the gateway so the ledger is unreachable except through it.
+- Request logging. The gateway tags requests with an ID, but the ledger does not log it yet.
 - Idempotent posting. The `idempotency_keys` table exists, but nothing reads or writes it yet.
 - Reversals of posted transactions
 - Account balances and per-account ledger views
