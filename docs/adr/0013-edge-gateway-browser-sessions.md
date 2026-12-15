@@ -41,7 +41,7 @@ There is one adapter per provider: `KeycloakLoginProvider` (dev) calls Keycloak'
 
 **Relaying.** For each request the gateway replaces the session cookie with `Authorization: Bearer <access token>` and forwards to the ledger.
 
-**Routing.** Today there is one route, `/api/**` to the ledger. Extracted services later add routes. The gateway holds no domain logic: routes, login and session only.
+**Routing.** Today there are two routes, both to the ledger: `/api/**`, and the Swagger paths (see the gateway skeleton decisions below). Extracted services later add routes. The gateway holds no domain logic: routes, login and session only.
 
 **Machine callers** also come through the gateway but do not use sessions. They get a token from the identity provider directly (signed JWT, ADR 0012), send it as a Bearer token, and the gateway passes it through untouched. The gateway does not validate it today. It can start to when per-client limits need its claims.
 
@@ -75,9 +75,47 @@ So the gateway passing credentials is the native path on Identity Platform and t
 
 **Issuer portability.** For human login, replacing Keycloak with Google Identity Platform is a configuration change plus its adapter. It is not a configuration change for machine callers. Reported, not verified: Identity Platform has no client credentials grant and uses a different issuer from Google's service-account tokens, so machine login would need another mechanism and possibly multi-issuer validation (ADR 0012, GCP options).
 
+### Gateway skeleton decisions (BE.1.21)
+
+**Stack.**
+
+- Spring Cloud Gateway Server MVC (servlet stack), not the WebFlux variant. It matches the ledger's stack and keeps proxying simple and predictable.
+- Spring Cloud 2026.0.0 (Paddington) with Spring Cloud Gateway 5.1.0 on Spring Boot 4.2.0, per the release announcement. Reported: the 2025.1.x train supports Boot only up to 4.1.2, so it is not used.
+- Starter: `spring-cloud-starter-gateway-server-webmvc`.
+
+**Routes** are Java `RouterFunction` beans, not YAML. The YAML route property names under the Server MVC prefix were not verified, and Boot ignores unknown keys silently. The ledger base URL comes from `LEDGER_URL` with no default, so a missing value fails at startup.
+
+- `/api/**` goes to the ledger.
+- `/swagger-ui.html`, `/swagger-ui/**` and `/v3/api-docs/**` go to the ledger. This route is always on and the ledger decides whether Swagger exists (dev profile only).
+- Actuator is never routed. The gateway serves only its own `/actuator/health`.
+
+**Pass-through.** Verified with a stub upstream: `Authorization`, `Idempotency-Key` and `X-Request-ID` reach the ledger unchanged, and the ledger's 401 with its body and `WWW-Authenticate` header returns unchanged.
+
+**Timeouts.** `spring.http.clients.connect-timeout=2s` and `spring.http.clients.read-timeout=10s`, Boot's shared client properties. The Server MVC documentation has no timeout section. Verified by test: the read timeout fires at the configured time. The connect timeout path is not tested directly.
+
+**Upstream failures** return the standard envelope, never a stack trace, with a `requestId`. A route-level `onError` handles `ResourceAccessException`:
+
+| Cause                                                        | Status | Code     |
+| ------------------------------------------------------------ | ------ | -------- |
+| Ledger unreachable (connection refused, name not resolvable) | 503    | `GW_001` |
+| Ledger did not answer in time (`HttpTimeoutException`)       | 504    | `GW_002` |
+
+The codes live in a `GatewayErrorCode` enum. They are the gateway's own and do not share the ledger's `AUTH_` or `TXN_` namespaces.
+
+**Request ID.** Header `X-Request-ID`. An incoming value is accepted only if it matches `[A-Za-z0-9-]{1,64}`, otherwise the gateway generates a UUID. It is forwarded to the ledger (overwriting the incoming header), echoed in the response, set as MDC `requestId` and printed in log lines. The ledger adopting and logging the ID is BE.1.7.
+
+**Direct access to the ledger in Compose.** The ledger publishes no host port and the gateway publishes 8080. Containers on the Compose network (the UI's nginx and the seed) still reach the ledger directly. That is an internal path, and moving nginx behind the gateway is a follow-up.
+
+**Rejected or deferred.**
+
+- **Circuit breaker, deferred.** One upstream and no fallback, so a breaker would only return the same 503 faster. Timeouts and clean errors cover the real risk. Revisit with several upstreams or a real incident.
+- **Shared commons library for the envelope and error classes, deferred.** Two small copies cost less than a shared dependency and coupled releases. Each service owns its error vocabulary. Revisit at a third service.
+
+**Known gap.** The 401's `WWW-Authenticate` header still carries `resource_metadata="http://backend:8080/..."`. Verified: the gateway sends the upstream's own `Host` to the ledger, so the ledger builds the URL from it. The well-known path is not routed either. Options are the `PreserveHostHeader` filter, forwarded headers with `trusted-proxies`, or not advertising `resource_metadata` at all. Tracked for the next gateway card.
+
 ## Consequences
 
-- A second deployable now: `settled-gateway` needs its own pom, Dockerfile, CI job, Compose entry and tests, and the 90% coverage gate applies.
+- A second deployable now: `settled-gateway` has its own pom, Dockerfile, CI jobs, Compose entry and tests, and the 90% coverage gate applies (BE.1.21).
 - P1 grows by one card (the gateway). FE.1.10 to FE.1.14 are rewritten around the login form and a cookie session. `src/api/client.ts` sends the cookie instead of attaching a token, and handles 401 by showing the login page. That is the single place ADR 0010 reserved for it.
 - User passwords pass through gateway memory on every login. That is the price of the in-app form, and it is why the logging rule above is explicit.
 - MFA depends on the provider. TOTP is possible on both candidates. Passkeys are not planned on this path, and unverified for each provider. If they are needed, the login moves to the redirect flow, and only the gateway and the login page change.
@@ -91,11 +129,10 @@ So the gateway passing credentials is the native path on Identity Platform and t
 
 ### Open items, not verified
 
-- Which Spring Cloud release works with Spring Boot 4.1.x, and whether to use the Server MVC or the WebFlux gateway variant. The Server MVC docs list `TokenRelay`.
 - The session store. Redis is already in Compose and is used in examples, but nothing here is confirmed.
 - The CSRF mechanism for the cookie path and the login endpoint.
 - The same-origin setup for production on GCP.
 - How the gateway authenticates its own Keycloak client: private_key_jwt or a secret. To decide at the gateway card. Spring Security's OAuth2 client documents private_key_jwt support, but the direct grant call is made by our adapter, so it would sign the client assertion itself.
 - That Keycloak's brute-force protection also covers the direct grant, and what Identity Platform does on repeated failures.
 - How the gateway learns that a second factor is needed on Keycloak, given the 401 ambiguity above.
-- How direct access to the ledger is blocked in each environment, in Compose and on GCP.
+- How direct access to the ledger is blocked on GCP. Compose is settled (see the gateway skeleton decisions above).
