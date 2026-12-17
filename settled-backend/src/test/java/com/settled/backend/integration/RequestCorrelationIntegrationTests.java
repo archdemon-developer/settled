@@ -3,10 +3,8 @@ package com.settled.backend.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.AppenderBase;
 import com.settled.backend.configuration.JwtTestConfiguration;
+import com.settled.backend.configuration.LogCaptor;
 import com.settled.backend.configuration.PostgresContainerTestConfiguration;
 import com.settled.backend.configuration.TestJwtIssuer;
 import com.settled.backend.filters.RequestLoggingFilter;
@@ -15,11 +13,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -41,26 +37,16 @@ public class RequestCorrelationIntegrationTests {
     @Autowired
     private TestJwtIssuer issuer;
 
-    private final Logger filterLogger = (Logger) LoggerFactory.getLogger(RequestLoggingFilter.class);
-    private final List<ILoggingEvent> events = new CopyOnWriteArrayList<>();
-    private AppenderBase<ILoggingEvent> appender;
+    private LogCaptor logs;
 
     @BeforeEach
-    public void attachAppender() {
-        appender = new AppenderBase<>() {
-            @Override
-            protected void append(ILoggingEvent event) {
-                events.add(event);
-            }
-        };
-        appender.start();
-        filterLogger.addAppender(appender);
+    public void captureLogs() {
+        logs = LogCaptor.of(RequestLoggingFilter.class);
     }
 
     @AfterEach
-    public void detachAppender() {
-        filterLogger.detachAppender(appender);
-        events.clear();
+    public void releaseLogs() {
+        logs.close();
     }
 
     @Test
@@ -87,7 +73,8 @@ public class RequestCorrelationIntegrationTests {
     public void testRejectedRequest_sameGeneratedIdInBodyHeaderAndLog() {
         List<String> ids = new ArrayList<>();
 
-        RestTestClient.ResponseSpec response = client.get().uri("/api/v1/accounts").exchange();
+        RestTestClient.ResponseSpec response =
+                client.get().uri("/api/v1/accounts").exchange();
         response.expectStatus().isUnauthorized().expectHeader().value(HEADER, ids::add);
         response.expectBody().jsonPath("$.requestId").isEqualTo(ids.get(0));
 
@@ -108,8 +95,8 @@ public class RequestCorrelationIntegrationTests {
     }
 
     private void assertCompletedLineLogged(String requestId, int status) {
-        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(events)
-                .anySatisfy(event -> {
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(logs.events()).anySatisfy(event -> {
                     assertThat(event.getFormattedMessage()).isEqualTo("Request completed");
                     assertThat(event.getMDCPropertyMap()).containsEntry("requestId", requestId);
                     assertThat(event.getKeyValuePairs()).anySatisfy(pair -> {

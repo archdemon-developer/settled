@@ -11,9 +11,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import com.settled.backend.configuration.LogCaptor;
 import com.settled.backend.enums.ErrorCode;
 import com.settled.backend.enums.PostingDirection;
 import com.settled.backend.enums.TransactionStatus;
@@ -31,11 +30,9 @@ import com.settled.backend.repositories.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,7 +42,6 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -64,19 +60,16 @@ public class TransactionServiceTests {
     @InjectMocks
     private TransactionService transactionService;
 
-    private final Logger serviceLogger = (Logger) LoggerFactory.getLogger(TransactionService.class);
-    private ListAppender<ILoggingEvent> appender;
+    private LogCaptor logs;
 
     @BeforeEach
-    public void attachAppender() {
-        appender = new ListAppender<>();
-        appender.start();
-        serviceLogger.addAppender(appender);
+    public void captureLogs() {
+        logs = LogCaptor.of(TransactionService.class);
     }
 
     @AfterEach
-    public void detachAppender() {
-        serviceLogger.detachAppender(appender);
+    public void releaseLogs() {
+        logs.close();
     }
 
     @Test
@@ -100,11 +93,11 @@ public class TransactionServiceTests {
 
         transactionService.create(request);
 
-        assertEquals(1, appender.list.size());
-        ILoggingEvent event = appender.list.get(0);
+        assertEquals(1, logs.events().size());
+        ILoggingEvent event = logs.events().get(0);
         assertEquals("Transaction created", event.getFormattedMessage());
-        assertEquals(Set.of("transactionId"), keyValues(event).keySet());
-        assertEquals(txnId, keyValues(event).get("transactionId"));
+        assertEquals(Set.of("transactionId"), LogCaptor.keyValues(event).keySet());
+        assertEquals(txnId, LogCaptor.keyValues(event).get("transactionId"));
     }
 
     @Test
@@ -139,12 +132,14 @@ public class TransactionServiceTests {
 
         transactionService.markAsPosted(txnId);
 
-        assertEquals(1, appender.list.size());
-        ILoggingEvent event = appender.list.get(0);
+        assertEquals(1, logs.events().size());
+        ILoggingEvent event = logs.events().get(0);
         assertEquals("Transaction posted", event.getFormattedMessage());
-        assertEquals(Set.of("transactionId", "postingCount"), keyValues(event).keySet());
-        assertEquals(txnId, keyValues(event).get("transactionId"));
-        assertEquals(2, keyValues(event).get("postingCount"));
+        assertEquals(
+                Set.of("transactionId", "postingCount"),
+                LogCaptor.keyValues(event).keySet());
+        assertEquals(txnId, LogCaptor.keyValues(event).get("transactionId"));
+        assertEquals(2, LogCaptor.keyValues(event).get("postingCount"));
     }
 
     @Test
@@ -161,7 +156,7 @@ public class TransactionServiceTests {
 
         assertThrows(InvalidPostingException.class, () -> transactionService.markAsPosted(txnId));
 
-        assertTrue(appender.list.isEmpty());
+        assertTrue(logs.events().isEmpty());
     }
 
     @Test
@@ -496,9 +491,5 @@ public class TransactionServiceTests {
         verify(transactionRepository, times(1)).findByIdForUpdate(txnId);
         verify(postingRepository, times(1)).findByTransactionId(txnId);
         verify(transactionRepository, never()).save(any());
-    }
-
-    private static Map<String, Object> keyValues(ILoggingEvent event) {
-        return event.getKeyValuePairs().stream().collect(Collectors.toMap(kv -> kv.key, kv -> kv.value));
     }
 }

@@ -3,15 +3,12 @@ package com.settled.backend.filters;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import com.settled.backend.configuration.LogCaptor;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.HandlerMapping;
@@ -19,23 +16,16 @@ import org.springframework.web.servlet.HandlerMapping;
 class RequestLoggingFilterTests {
 
     private final RequestLoggingFilter filter = new RequestLoggingFilter();
-    private final Logger logger = (Logger) LoggerFactory.getLogger(RequestLoggingFilter.class);
-    private ListAppender<ILoggingEvent> appender;
-    private Level originalLevel;
+    private LogCaptor logs;
 
     @BeforeEach
-    void attachAppender() {
-        originalLevel = logger.getLevel();
-        logger.setLevel(Level.DEBUG);
-        appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
+    void captureLogs() {
+        logs = LogCaptor.of(RequestLoggingFilter.class);
     }
 
     @AfterEach
-    void detachAppender() {
-        logger.detachAppender(appender);
-        logger.setLevel(originalLevel);
+    void releaseLogs() {
+        logs.close();
     }
 
     @Test
@@ -46,8 +36,8 @@ class RequestLoggingFilterTests {
 
         filter.doFilter(request, response, (req, res) -> response.setStatus(200));
 
-        ILoggingEvent event = eventAt(Level.INFO);
-        Map<String, Object> fields = keyValues(event);
+        ILoggingEvent event = logs.eventAt(Level.INFO);
+        Map<String, Object> fields = LogCaptor.keyValues(event);
         assertThat(event.getFormattedMessage()).isEqualTo("Request completed");
         assertThat(fields.get("method")).isEqualTo("GET");
         assertThat(fields.get("route")).isEqualTo("/api/v1/accounts/{id}");
@@ -62,7 +52,7 @@ class RequestLoggingFilterTests {
 
         filter.doFilter(request, response, (req, res) -> response.setStatus(401));
 
-        Map<String, Object> fields = keyValues(eventAt(Level.INFO));
+        Map<String, Object> fields = LogCaptor.keyValues(logs.eventAt(Level.INFO));
         assertThat(fields.get("route")).isEqualTo("unmatched");
         assertThat(fields.get("status")).isEqualTo(401);
     }
@@ -75,8 +65,8 @@ class RequestLoggingFilterTests {
 
         filter.doFilter(request, response, (req, res) -> {});
 
-        ILoggingEvent event = eventAt(Level.INFO);
-        assertThat(keyValues(event)).doesNotContainKeys("path", "query");
+        ILoggingEvent event = logs.eventAt(Level.INFO);
+        assertThat(LogCaptor.keyValues(event)).doesNotContainKeys("path", "query");
         assertThat(event.getFormattedMessage()).doesNotContain("abc").doesNotContain("SAV");
     }
 
@@ -88,7 +78,7 @@ class RequestLoggingFilterTests {
 
         filter.doFilter(request, response, (req, res) -> {});
 
-        Map<String, Object> fields = keyValues(eventAt(Level.DEBUG));
+        Map<String, Object> fields = LogCaptor.keyValues(logs.eventAt(Level.DEBUG));
         assertThat(fields.get("path")).isEqualTo("/api/v1/accounts");
         assertThat(fields.get("query")).isEqualTo("code=SAV");
     }
@@ -101,10 +91,10 @@ class RequestLoggingFilterTests {
 
         filter.doFilter(request, response, (req, res) -> {});
 
-        assertThat(appender.list).isNotEmpty();
-        appender.list.forEach(event -> {
+        assertThat(logs.events()).isNotEmpty();
+        logs.events().forEach(event -> {
             assertThat(event.getFormattedMessage()).doesNotContain("secret-token-value");
-            assertThat(keyValues(event).values().toString()).doesNotContain("secret-token-value");
+            assertThat(LogCaptor.keyValues(event).values().toString()).doesNotContain("secret-token-value");
         });
     }
 
@@ -115,17 +105,6 @@ class RequestLoggingFilterTests {
 
         filter.doFilter(request, response, (req, res) -> {});
 
-        assertThat(appender.list).isEmpty();
-    }
-
-    private ILoggingEvent eventAt(Level level) {
-        return appender.list.stream()
-                .filter(event -> event.getLevel() == level)
-                .findFirst()
-                .orElseThrow();
-    }
-
-    private static Map<String, Object> keyValues(ILoggingEvent event) {
-        return event.getKeyValuePairs().stream().collect(Collectors.toMap(kv -> kv.key, kv -> kv.value));
+        assertThat(logs.events()).isEmpty();
     }
 }

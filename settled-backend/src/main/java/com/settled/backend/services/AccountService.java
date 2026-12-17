@@ -14,10 +14,12 @@ import com.settled.backend.utils.MapperUtil;
 import jakarta.transaction.Transactional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AccountService {
@@ -42,6 +44,7 @@ public class AccountService {
                 .build();
 
         Account saved = accountRepository.save(account);
+        log.atInfo().addKeyValue("accountId", saved.getId()).log("Account created");
         return MapperUtil.toAccountResponse(saved);
     }
 
@@ -69,6 +72,7 @@ public class AccountService {
         Account account = findAccountOrThrow(id);
         account.setStatus(AccountStatus.ARCHIVED);
         Account saved = accountRepository.save(account);
+        log.atInfo().addKeyValue("accountId", saved.getId()).log("Account archived");
         return MapperUtil.toAccountResponse(saved);
     }
 

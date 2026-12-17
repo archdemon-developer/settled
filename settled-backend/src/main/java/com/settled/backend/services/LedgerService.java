@@ -18,8 +18,10 @@ import jakarta.transaction.Transactional;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class LedgerService {
@@ -63,7 +65,12 @@ public class LedgerService {
                 .direction(request.getDirection())
                 .build();
 
-        postingRepository.save(posting);
+        Posting saved = postingRepository.save(posting);
+        log.atDebug()
+                .addKeyValue("transactionId", transactionId)
+                .addKeyValue("postingId", saved.getId())
+                .addKeyValue("accountId", account.getId())
+                .log("Posting added");
 
         List<Posting> allPostings = postingRepository.findByTransactionId(transactionId);
         return MapperUtil.toTransactionDetailResponse(transaction, allPostings);

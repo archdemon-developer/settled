@@ -8,7 +8,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
@@ -16,6 +18,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class SecurityErrorResponder implements AuthenticationEntryPoint {
@@ -26,6 +29,12 @@ public class SecurityErrorResponder implements AuthenticationEntryPoint {
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException exception)
             throws IOException, ServletException {
+        log.atWarn()
+                .addKeyValue("errorCode", ErrorCode.UNAUTHENTICATED.getCode())
+                .log("Authentication failed");
+        log.atDebug()
+                .addKeyValue("reason", Objects.toString(exception.getMessage(), ""))
+                .log("Authentication failure detail");
         bearerEntryPoint.commence(request, response, exception);
         write(response, ErrorCode.UNAUTHENTICATED);
     }

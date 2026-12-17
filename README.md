@@ -392,25 +392,36 @@ Money amounts are sent and returned as JSON strings (`"100.00"`), never numbers,
 
 ### Logging
 
-Both services write one JSON object per line to the console (Spring Boot's ECS format, set with `logging.structured.format.console` in `application.yaml`), in every profile. Each line carries `service.name`, `log.level` and `message`, and while a request is being handled it also carries `requestId`.
+Both services log one INFO line per request and share one request ID, so a single request can be followed across the gateway and the ledger.
 
-**Request IDs.** Every request has one ID. The ledger keeps the caller's `X-Request-ID` if it matches `[A-Za-z0-9-]{1,64}` and otherwise generates a UUID. The same ID appears in the response header, in the `requestId` field of the response body (success and error, 401 and 403 included) and in every log line written while the request is handled. The gateway forwards the header, so one ID follows a call through both services.
+**Request ID.** The `X-Request-ID` header. A valid incoming value (`[A-Za-z0-9-]`, up to 64 characters) is kept, anything else is replaced by a generated UUID. The same ID appears in the response header, the response body's `requestId` and every log line for that request, including `401` and `403` responses. The gateway forwards it to the ledger.
 
-**What each level may contain.**
+**Format.** The default profile is `dev`, which prints readable lines: `time LEVEL [requestId] logger - message key="value"`. Any other profile switches the console to JSON (ECS format), with `requestId` and every key-value as top-level fields for search and dashboards. Every non-dev environment must set `SPRING_PROFILES_ACTIVE` explicitly, because an unset profile means `dev`, which logs at DEBUG.
 
-| Tier       | Where                              | What                                                                                                         |
-| ---------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Never      | any level                          | `Authorization` headers, tokens, request or response bodies, posting amounts, secrets                        |
-| DEBUG only | dev, or briefly during an incident | the raw request path and query string, SQL statements (`org.hibernate.SQL`)                                  |
-| INFO       | every environment                  | method, route template, status and duration; business events with ids only (`transactionId`, `postingCount`) |
+**What gets logged where.**
 
-Never turn on `org.hibernate.orm.jdbc.bind`: it prints bound values, which include money amounts.
+| Level | Contents                                                                                                                                                                                                         | Never                                                                                                                                      |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| ERROR | Unexpected failures (`INTERNAL_ERROR`), with a stack trace                                                                                                                                                       |                                                                                                                                            |
+| WARN  | `Authentication failed` (`AUTH_001`), `Request rejected` for a missing role (`AUTH_002`), `Ledger call failed` (`GW_001`, `GW_002`). Each carries `errorCode` only                                               |                                                                                                                                            |
+| INFO  | `Request completed` (method, route template, status, duration), `Request rejected` (`errorCode`), and lifecycle events with ids only: account created, account archived, transaction created, transaction posted | The raw path or query, request or response bodies, amounts, account codes or names, tokens, the `Authorization` header, exception messages |
+| DEBUG | The raw path and query, the detail behind a rejection (field names, the offending parameter, the failure reason), intermediate steps such as `Posting added`, and SQL (`org.hibernate.SQL`)                      | Request bodies, bind values and tokens                                                                                                     |
 
-**Writing log lines.** Use `@Slf4j` and the fluent API so values become JSON fields instead of text, for example `log.atInfo().addKeyValue("transactionId", id).log("Transaction created")`. Use camelCase keys, put ids in fields and not in the message, and keep client-supplied text (references, descriptions) out of INFO.
+INFO is for lifecycle and state changes someone may need after the fact. DEBUG is for the steps in between. The audit trail, not the logs, is the record of who did what.
 
-**Levels.** Levels are set in `application-*.yaml` under `logging.level`, or with an environment variable such as `LOGGING_LEVEL_COM_SETTLED_BACKEND=DEBUG`. A profile that sets nothing logs at INFO. The ledger writes one INFO line per request (health checks excluded); the gateway does not yet.
+`route` is the route template (`/api/v1/accounts/{id}`) on the ledger, and the route name (`ledger`, `ledger-docs`) on the gateway. A request that matches no route logs `unmatched`.
 
----
+**Writing a log line.** Use the fluent API and keep values out of the message:
+
+```java
+log.atInfo().addKeyValue("accountId", saved.getId()).log("Account created");
+```
+
+Log ids and error codes at INFO. Put anything a client typed at DEBUG. Never enable `org.hibernate.orm.jdbc.bind`, because it prints money amounts.
+
+**Changing levels.** Set `logging.level.<logger>` in an `application-*.yaml`, or override one logger at deploy time with an environment variable such as `LOGGING_LEVEL_COM_SETTLED_BACKEND_SERVICES_LEDGERSERVICE=DEBUG`.
+
+**Testing.** `LogCaptor` (a test helper in each service) captures a logger's events so tests can assert the level, the message and the key-values.
 
 ## Development
 
@@ -452,7 +463,6 @@ npm run build         # type-check + production build
 
 - The gateway's login, the login page and browser sessions. Until they exist the UI cannot call the API. The gateway today only routes. The design is in [Architecture](#architecture) and ADRs 0012, 0013 and 0014.
 - The Keycloak proxy for machine token requests, and sending the UI and the seed through the gateway so the ledger is unreachable except through it.
-- Request logging. The gateway tags requests with an ID, but the ledger does not log it yet.
 - Idempotent posting. The `idempotency_keys` table exists, but nothing reads or writes it yet.
 - Reversals of posted transactions
 - Account balances and per-account ledger views

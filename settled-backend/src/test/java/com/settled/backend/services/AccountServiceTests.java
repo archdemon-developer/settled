@@ -1,5 +1,6 @@
 package com.settled.backend.services;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -8,6 +9,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import com.settled.backend.configuration.LogCaptor;
 import com.settled.backend.enums.AccountStatus;
 import com.settled.backend.enums.AccountType;
 import com.settled.backend.exceptions.DuplicateResourceException;
@@ -243,5 +247,78 @@ public class AccountServiceTests {
         when(accountRepository.findById(id)).thenReturn(Optional.empty());
         assertThrows(ResourceNotFoundException.class, () -> accountService.archive(id));
         verify(accountRepository, times(1)).findById(id);
+    }
+
+    @Test
+    public void shouldLogOnlyAccountIdWhenAccountCreated() {
+        UUID accountId = UUID.randomUUID();
+        CreateAccountRequest request = CreateAccountRequest.builder()
+                .code("ACC123")
+                .name("Test Account")
+                .type(AccountType.SAVINGS)
+                .build();
+        Account savedAccount = Account.builder()
+                .id(accountId)
+                .code("ACC123")
+                .name("Test Account")
+                .type(AccountType.SAVINGS)
+                .status(AccountStatus.ACTIVE)
+                .createdAt(Instant.now())
+                .build();
+        when(accountRepository.findByCode("ACC123")).thenReturn(Optional.empty());
+        when(accountRepository.save(ArgumentMatchers.any(Account.class))).thenReturn(savedAccount);
+
+        try (LogCaptor logs = LogCaptor.of(AccountService.class)) {
+            accountService.create(request);
+
+            assertThat(logs.events()).hasSize(1);
+            ILoggingEvent event = logs.eventAt(Level.INFO);
+            assertThat(event.getFormattedMessage()).isEqualTo("Account created");
+            assertThat(LogCaptor.keyValues(event)).containsOnlyKeys("accountId");
+            assertThat(LogCaptor.keyValues(event).get("accountId")).isEqualTo(accountId);
+        }
+    }
+
+    @Test
+    public void shouldLogNothingWhenAccountCodeIsDuplicate() {
+        Account existing =
+                Account.builder().id(UUID.randomUUID()).code("ACC123").build();
+        CreateAccountRequest request = CreateAccountRequest.builder()
+                .code("ACC123")
+                .name("Test Account")
+                .type(AccountType.SAVINGS)
+                .build();
+        when(accountRepository.findByCode("ACC123")).thenReturn(Optional.of(existing));
+
+        try (LogCaptor logs = LogCaptor.of(AccountService.class)) {
+            assertThrows(DuplicateResourceException.class, () -> accountService.create(request));
+
+            assertThat(logs.events()).isEmpty();
+        }
+    }
+
+    @Test
+    public void shouldLogOnlyAccountIdWhenAccountArchived() {
+        UUID id = UUID.randomUUID();
+        Account account = Account.builder()
+                .id(id)
+                .code("CODE123")
+                .name("ACC123")
+                .status(AccountStatus.ACTIVE)
+                .type(AccountType.SAVINGS)
+                .createdAt(Instant.now())
+                .build();
+        when(accountRepository.findById(id)).thenReturn(Optional.of(account));
+        when(accountRepository.save(ArgumentMatchers.any(Account.class))).thenReturn(account);
+
+        try (LogCaptor logs = LogCaptor.of(AccountService.class)) {
+            accountService.archive(id);
+
+            assertThat(logs.events()).hasSize(1);
+            ILoggingEvent event = logs.eventAt(Level.INFO);
+            assertThat(event.getFormattedMessage()).isEqualTo("Account archived");
+            assertThat(LogCaptor.keyValues(event)).containsOnlyKeys("accountId");
+            assertThat(LogCaptor.keyValues(event).get("accountId")).isEqualTo(id);
+        }
     }
 }

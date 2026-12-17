@@ -17,4 +17,6 @@ management:
 logging:
   structured:
     format:
-      console: ecs
+      console: ""
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{requestId:-}] %logger{20} - %msg %kvp%n"

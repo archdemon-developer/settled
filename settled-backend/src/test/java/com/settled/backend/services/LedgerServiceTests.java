@@ -1,5 +1,6 @@
 package com.settled.backend.services;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,6 +10,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import com.settled.backend.configuration.LogCaptor;
 import com.settled.backend.enums.AccountStatus;
 import com.settled.backend.enums.ErrorCode;
 import com.settled.backend.enums.PostingDirection;
@@ -211,5 +215,82 @@ public class LedgerServiceTests {
         verify(transactionRepository, times(1)).findByIdForUpdate(txnId);
         verify(accountRepository, times(1)).findById(accountId);
         verify(postingRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldLogOnlyIdsWhenPostingAdded() {
+        UUID txnId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID postingId = UUID.randomUUID();
+
+        Transaction transaction = Transaction.builder()
+                .id(txnId)
+                .reference("TXN001")
+                .status(TransactionStatus.DRAFT)
+                .postedAt(Instant.now())
+                .createdAt(Instant.now())
+                .build();
+        Account account = Account.builder().id(accountId).code("ACC001").build();
+        CreatePostingRequest request = CreatePostingRequest.builder()
+                .accountId(accountId)
+                .amount(new BigDecimal("100.00"))
+                .direction(PostingDirection.DEBIT)
+                .build();
+        Posting savedPosting = Posting.builder()
+                .id(postingId)
+                .transaction(transaction)
+                .account(account)
+                .amount(new BigDecimal("100.00"))
+                .direction(PostingDirection.DEBIT)
+                .createdAt(Instant.now())
+                .build();
+        when(transactionRepository.findByIdForUpdate(txnId)).thenReturn(Optional.of(transaction));
+        when(accountRepository.findById(accountId)).thenReturn(Optional.of(account));
+        when(postingRepository.save(any(Posting.class))).thenReturn(savedPosting);
+        when(postingRepository.findByTransactionId(txnId)).thenReturn(List.of(savedPosting));
+
+        try (LogCaptor logs = LogCaptor.of(LedgerService.class)) {
+            ledgerService.addPosting(txnId, request);
+
+            assertThat(logs.events()).hasSize(1);
+            ILoggingEvent event = logs.eventAt(Level.DEBUG);
+            assertThat(event.getFormattedMessage()).isEqualTo("Posting added");
+            assertThat(LogCaptor.keyValues(event)).containsOnlyKeys("transactionId", "postingId", "accountId");
+            assertThat(LogCaptor.keyValues(event).get("transactionId")).isEqualTo(txnId);
+            assertThat(LogCaptor.keyValues(event).get("postingId")).isEqualTo(postingId);
+            assertThat(LogCaptor.keyValues(event).get("accountId")).isEqualTo(accountId);
+        }
+    }
+
+    @Test
+    void shouldLogNothingWhenPostingIsRejected() {
+        UUID txnId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+
+        Transaction transaction = Transaction.builder()
+                .id(txnId)
+                .reference("TXN001")
+                .status(TransactionStatus.DRAFT)
+                .postedAt(Instant.now())
+                .createdAt(Instant.now())
+                .build();
+        Account account = Account.builder()
+                .id(accountId)
+                .code("ACC001")
+                .status(AccountStatus.ARCHIVED)
+                .build();
+        CreatePostingRequest request = CreatePostingRequest.builder()
+                .accountId(accountId)
+                .amount(new BigDecimal("100.00"))
+                .direction(PostingDirection.DEBIT)
+                .build();
+        when(transactionRepository.findByIdForUpdate(txnId)).thenReturn(Optional.of(transaction));
+        when(accountRepository.findById(accountId)).thenReturn(Optional.of(account));
+
+        try (LogCaptor logs = LogCaptor.of(LedgerService.class)) {
+            assertThrows(InvalidPostingException.class, () -> ledgerService.addPosting(txnId, request));
+
+            assertThat(logs.events()).isEmpty();
+        }
     }
 }
