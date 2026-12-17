@@ -32,6 +32,7 @@ settled/
 ├── scripts/                Development helpers: seed-dev-data.mjs, setup-keycloak.mjs, system-token.mjs, gen-dev-keys.sh
 ├── docs/adr/               Architecture decision records
 ├── docker-compose.yaml     Local stack: postgres, redis, keycloak, keycloak-setup, backend, gateway, seed, frontend
+├── .env.example            Template for the local .env: every variable Compose reads
 ├── .github/                CI workflow and issue/PR templates
 ├── LICENSE
 └── README.md
@@ -127,7 +128,7 @@ sequenceDiagram
 - **The gateway is the only way in** for every caller, human or machine. It holds no domain logic: routing, login and session only. Today it routes `/api/**` and the Swagger paths, both to the ledger. It tags every request with an `X-Request-ID` (it keeps a valid one from the caller, otherwise it makes a UUID), sends it on to the ledger and returns it in the response. It exposes only `/actuator/health`. Extracted services later add routes.
 - **The ledger always validates the token itself**, whoever sent it. The gateway is never the only check.
 - **The token contract is what ties the pieces together.** Any issuer must provide `iss`, an `aud` the ledger is configured to accept (`settled-api` on Keycloak), a stable `sub`, and a role claim yielding `LEDGER_*` authorities. There are three roles, `LEDGER_READ`, `LEDGER_WRITE` and `LEDGER_ADMIN`, and none implies another. Keycloak access tokens last 10 minutes.
-- **The issuer is swappable.** The same configuration keys are used in every profile and only the values change: `application-dev.yaml` holds the Keycloak values, and `application-gcp.yaml` is a keys-only placeholder. Moving human login to Google Identity Platform means a configuration change plus its `LoginProvider` adapter. Machine login would need a different mechanism, so the GCP issuer is not decided.
+- **The issuer is swappable.** The same configuration keys are used in every environment and only the values change: the ledger's base `application.yaml` reads the issuer and key-set URIs from `KEYCLOAK_ISSUER_URI` and `KEYCLOAK_JWK_SET_URI`, and `application-gcp.yaml` is a keys-only placeholder. Moving human login to Google Identity Platform means a configuration change plus its `LoginProvider` adapter. Machine login would need a different mechanism, so the GCP issuer is not decided.
 - **Direct access is closed.** The ledger is not reachable except through the gateway, enforced by network configuration. Locally, Compose publishes port 8080 for the gateway only, not for the ledger. The UI's nginx and the seed container still call the ledger directly over the Docker network, which moves behind the gateway later.
 
 ---
@@ -143,29 +144,17 @@ sequenceDiagram
 
 ### 1. Create a `.env` file at the repository root
 
-Compose reads these variables. `.env` is never committed.
+Copy the template and fill in the values that suit you:
 
 ```bash
-POSTGRES_DB=settled
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=change-me
-POSTGRES_URL=jdbc:postgresql://postgres:5432/settled
-REDIS_HOST=redis
-REDIS_PORT=6379
-KEYCLOAK_ADMIN_USER=admin
-KEYCLOAK_ADMIN_PASSWORD=change-me
-KEYCLOAK_HOSTNAME=http://localhost:8180
-KEYCLOAK_ISSUER_URI=http://localhost:8180/realms/settled
-KEYCLOAK_JWK_SET_URI=http://localhost:8180/realms/settled/protocol/openid-connect/certs
-KEYCLOAK_GATEWAY_CLIENT_SECRET=<64 hex characters, see below>
-SETTLED_ADMIN_PASSWORD=change-me
-SETTLED_WRITER_PASSWORD=change-me
-SETTLED_READER_PASSWORD=change-me
+cp .env.example .env
 ```
 
-The Postgres healthcheck in `docker-compose.yaml` is hard-coded to user `postgres` and database `settled`, so keep those two values as shown or the backend will never start.
+`.env.example` lists every variable Compose reads. `.env` is never committed.
 
-Generate the gateway client secret once with `openssl rand -hex 32` and paste the result as the value. `.env` is not a shell script, so do not write `$(openssl ...)` in it: Compose and Node read it as plain text, and Bash would produce a different value each time. Every secret and password comes from this file. Nothing is hardcoded, and the Keycloak setup refuses to start without them.
+The Postgres healthcheck in `docker-compose.yaml` is hard-coded to the database `settled`, so keep `POSTGRES_DB=settled` or the backend will never start.
+
+Generate the gateway client secret once with `openssl rand -hex 32` and paste the result as the value of `KEYCLOAK_GATEWAY_CLIENT_SECRET`. `.env` is not a shell script, so do not write `$(openssl ...)` in it: Compose and Node read it as plain text, and Bash would produce a different value each time. Every secret and password comes from this file. Nothing is hardcoded, and the Keycloak setup refuses to start without them. The passwords in the template are sample values for local use only, so change them if anything beyond your own machine can reach the stack.
 
 Do not `source .env` in the terminal you run `docker compose` from. Variables exported in your shell override `.env` in Compose, so a stale value can survive after you fix the file.
 
@@ -196,7 +185,7 @@ Keycloak listens on `127.0.0.1` only. Its admin console logs in with `KEYCLOAK_A
 
 Port 8080 is the gateway. The ledger's own port is not published. The frontend's nginx proxies `/api/` to the ledger over the Docker network, so the browser only talks to port 3000. Until the gateway's login exists the UI has no token, so its API calls are rejected with `401`. Health on 8080 is the gateway's own.
 
-Swagger is a dev-profile feature, and dev is the default profile. To use it, press **Authorize** and paste a token (see [Keycloak and tokens](#keycloak-and-tokens)).
+Swagger is a dev-profile feature, and Compose starts the backend and gateway with the `dev` profile (see [Configuration and secrets](#configuration-and-secrets)). To use it, press **Authorize** and paste a token (see [Keycloak and tokens](#keycloak-and-tokens)).
 
 Flyway applies the migrations in `settled-backend/src/main/resources/db/migration` on startup. To wipe the database and the Keycloak realm and start clean:
 
@@ -396,7 +385,7 @@ Both services log one INFO line per request and share one request ID, so a singl
 
 **Request ID.** The `X-Request-ID` header. A valid incoming value (`[A-Za-z0-9-]`, up to 64 characters) is kept, anything else is replaced by a generated UUID. The same ID appears in the response header, the response body's `requestId` and every log line for that request, including `401` and `403` responses. The gateway forwards it to the ledger.
 
-**Format.** The default profile is `dev`, which prints readable lines: `time LEVEL [requestId] logger - message key="value"`. Any other profile switches the console to JSON (ECS format), with `requestId` and every key-value as top-level fields for search and dashboards. Every non-dev environment must set `SPRING_PROFILES_ACTIVE` explicitly, because an unset profile means `dev`, which logs at DEBUG.
+**Format.** The `dev` profile, which Compose sets, prints readable lines: `time LEVEL [requestId] logger - message key="value"`. Any other profile, or none, switches the console to JSON (ECS format), with `requestId` and every key-value as top-level fields for search and dashboards. There is no default profile (see [Configuration and secrets](#configuration-and-secrets)): an environment that sets none gets the base configuration, which logs JSON at INFO.
 
 **What gets logged where.**
 
@@ -422,6 +411,59 @@ Log ids and error codes at INFO. Put anything a client typed at DEBUG. Never ena
 **Changing levels.** Set `logging.level.<logger>` in an `application-*.yaml`, or override one logger at deploy time with an environment variable such as `LOGGING_LEVEL_COM_SETTLED_BACKEND_SERVICES_LEDGERSERVICE=DEBUG`.
 
 **Testing.** `LogCaptor` (a test helper in each service) captures a logger's events so tests can assert the level, the message and the key-values.
+
+---
+
+## Configuration and secrets
+
+### Profiles
+
+There is no default profile. The base `application.yaml` of each service holds all the shared settings and is production-shaped: every environment-specific value is a `${VAR}` with no default, Swagger is off and logs are JSON. A service started without its variables refuses to start and names the one it could not resolve.
+
+| Profile | Set by                                        | What it adds                                                                                     |
+| ------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| none    | any real environment                          | nothing: the base configuration only                                                             |
+| `dev`   | Docker Compose (`SPRING_PROFILES_ACTIVE=dev`) | readable logs, DEBUG levels, Swagger, health details, and Flyway `baseline-on-migrate` (backend) |
+| `test`  | the backend tests                             | test-only settings from `src/test/resources`                                                     |
+
+A per-cloud file such as `application-gcp.yaml` is added only when a cloud needs values that really differ.
+
+Variables each service needs:
+
+| Service | Variables                                                                                                                           |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Backend | `POSTGRES_URL`, `POSTGRES_USERNAME`, `POSTGRES_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `KEYCLOAK_ISSUER_URI`, `KEYCLOAK_JWK_SET_URI` |
+| Gateway | `LEDGER_URL`                                                                                                                        |
+
+Compose fills these from `.env` (it maps `POSTGRES_USER` to `POSTGRES_USERNAME`). To run a service outside Docker, export them yourself and set `SPRING_PROFILES_ACTIVE=dev` if you want the dev behaviour.
+
+`BaseConfigurationTests` in each service checks that the base file holds these settings and sets no active profile, and `SecurityPropertiesParityTests` checks that the test configuration keeps the same token contract as the base.
+
+### Secrets
+
+- `.env` and `.keys/` are gitignored. Only `.env.example` is committed, and its passwords are sample values for local use.
+- No committed config, Compose file or workflow contains a credential. Config reads `${VAR}` with no default, and the CI workflow uses no secrets today.
+- GitHub secret scanning with push protection is on for the repository.
+- CI runs gitleaks over the full history on every run. If it finds anything, the deploy-stage jobs do not run. The workflow token is read-only (`permissions: contents: read`).
+
+To scan the history yourself:
+
+```bash
+docker run --rm -v "$(pwd):/repo" ghcr.io/gitleaks/gitleaks:latest git /repo --log-opts="--all" --redact
+```
+
+### Rotating a secret
+
+Rotate first, then clean up. A secret that has been pushed is compromised even after it is removed from history.
+
+- **Postgres password:** change `POSTGRES_PASSWORD` in `.env`. An existing database volume keeps the old password, so also run `ALTER USER` in Postgres, or start clean with `docker compose down -v` in dev.
+- **Keycloak admin password:** it is only read the first time Keycloak starts. Change it in the admin console, or start clean with `docker compose down -v` in dev.
+- **Gateway client secret and dev user passwords:** generate a new value (`openssl rand -hex 32` for the client secret), update `.env`, then rebuild the realm with `docker compose down -v` and `docker compose up`.
+- **Machine client keys:** delete `.keys/`, run `./scripts/gen-dev-keys.sh`, then `docker compose run --rm keycloak-setup`.
+
+### Where secrets will live
+
+GCP Secret Manager is the target for deployed environments. Services already read plain environment variables, so the configuration does not change: the platform supplies the values from Secret Manager at deploy time. A rotation there is a new secret version, a redeploy, and disabling the old version. CI will authenticate to GCP with OIDC (workload identity) instead of a stored key.
 
 ## Development
 
@@ -467,7 +509,7 @@ npm run build         # type-check + production build
 - Reversals of posted transactions
 - Account balances and per-account ledger views
 - Redis. The container is provisioned in Compose, but the backend does not use it yet.
-- Cloud deployment. GCP is the target.
+- Cloud deployment. GCP is the target, with secrets in GCP Secret Manager.
 
 ---
 

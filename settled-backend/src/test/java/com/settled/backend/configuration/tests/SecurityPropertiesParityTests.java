@@ -18,19 +18,19 @@ public class SecurityPropertiesParityTests {
     private static final String JWK_SET_URI = PREFIX + "jwk-set-uri";
 
     @Test
-    public void testJwtProperties_devAndTestHaveSameKeysAndContractValues() throws IOException {
-        Map<String, Object> dev = jwtProperties("application-dev.yaml");
+    public void testJwtProperties_baseAndTestHaveSameKeysAndContractValues() throws IOException {
+        Map<String, Object> base = jwtProperties("application.yaml");
         Map<String, Object> test = jwtProperties("application-test.yaml");
 
-        assertThat(dev).containsKeys(ISSUER_URI, JWK_SET_URI);
-        assertThat(dev.keySet()).isEqualTo(test.keySet());
+        assertThat(base).containsKeys(ISSUER_URI, JWK_SET_URI);
+        assertThat(base.keySet()).isEqualTo(test.keySet());
 
-        dev.remove(ISSUER_URI);
-        dev.remove(JWK_SET_URI);
+        base.remove(ISSUER_URI);
+        base.remove(JWK_SET_URI);
         test.remove(ISSUER_URI);
         test.remove(JWK_SET_URI);
 
-        assertThat(dev).isNotEmpty().isEqualTo(test);
+        assertThat(base).isNotEmpty().isEqualTo(test);
     }
 
     private Map<String, Object> jwtProperties(String file) throws IOException {

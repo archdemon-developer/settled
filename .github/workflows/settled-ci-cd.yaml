@@ -10,7 +10,26 @@ on:
       - main
       - "release/*"
 
+permissions:
+  contents: read
+
 jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    name: Secret Scan
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Scan history with gitleaks
+        run: >-
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --log-opts="--all" --redact --verbose
+
   backend-maven-test:
     runs-on: ubuntu-latest
     name: Backend Maven Test
@@ -105,7 +124,7 @@ jobs:
   backend-approve-deploy:
     runs-on: ubuntu-latest
     name: Backend Approve Deployment
-    needs: backend-docker-build-and-scan
+    needs: [backend-docker-build-and-scan, secret-scan]
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
     environment: production
 
@@ -208,7 +227,7 @@ jobs:
   gateway-approve-deploy:
     runs-on: ubuntu-latest
     name: Gateway Approve Deployment
-    needs: gateway-docker-build-and-scan
+    needs: [gateway-docker-build-and-scan, secret-scan]
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
     environment: production
 
@@ -284,7 +303,7 @@ jobs:
   frontend-deploy:
     runs-on: ubuntu-latest
     name: Frontend Deploy
-    needs: frontend-build
+    needs: [frontend-build, secret-scan]
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
     environment: production
 

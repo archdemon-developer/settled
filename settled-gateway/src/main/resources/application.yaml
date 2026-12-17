@@ -1,8 +1,20 @@
 spring:
-  profiles:
-    active: dev
   application:
     name: settled-gateway
+  http:
+    clients:
+      connect-timeout: 2s
+      read-timeout: 10s
+
+settled:
+  gateway:
+    ledger-url: ${LEDGER_URL}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
 
 logging:
   structured:
