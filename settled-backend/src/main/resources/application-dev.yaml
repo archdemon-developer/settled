@@ -1,47 +1,6 @@
-server:
-  port: 8080
-  servlet:
-    context-path: /
-
 spring:
-  datasource:
-    url: ${POSTGRES_URL}
-    username: ${POSTGRES_USERNAME}
-    password: ${POSTGRES_PASSWORD}
-    hikari:
-      maximum-pool-size: 10
-      minimum-idle: 5
-      connection-timeout: 10000
-
-  data:
-    redis:
-      host: ${REDIS_HOST}
-      port: ${REDIS_PORT}
-
-  jpa:
-    hibernate:
-      ddl-auto: validate
-    properties:
-      hibernate:
-        jdbc:
-          batch_size: 20
-        order_inserts: true
-        order_updates: true
-
   flyway:
-    locations: classpath:db/migration
     baseline-on-migrate: true
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: ${KEYCLOAK_ISSUER_URI}
-          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
-          audiences:
-            - settled-api
-          authority-prefix: ""
-          authorities-claim-expressions:
-            - "[realm_access][roles]"
 
 logging:
   structured:
@@ -55,10 +14,6 @@ logging:
     org.hibernate.SQL: DEBUG
 
 management:
-  endpoints:
-    web:
-      exposure:
-        include: health, info, metrics, prometheus
   endpoint:
     health:
       show-details: always

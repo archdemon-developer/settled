@@ -54,6 +54,7 @@ services:
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/settled/protocol/openid-connect/certs
       JAVA_OPTS: "-Xmx512m -Xms256m"
+      SPRING_PROFILES_ACTIVE: dev
     healthcheck:
       test:
         [
@@ -77,6 +78,7 @@ services:
         condition: service_healthy
     environment:
       LEDGER_URL: http://backend:8080
+      SPRING_PROFILES_ACTIVE: dev
     healthcheck:
       test:
         [
