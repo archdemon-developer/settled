@@ -1,3 +1,10 @@
 spring:
   profiles:
     active: dev
+  application:
+    name: settled-gateway
+
+logging:
+  structured:
+    format:
+      console: ecs

@@ -10,7 +10,7 @@ Lists also have to stay usable as the data grows, so list endpoints need a singl
 
 ## Decision
 
-**One envelope for every response:** `status` (`SUCCESS` or `ERROR`), `code` (the HTTP status), `timestamp`, `requestId`, and either `data` or `error`. Each response gets its own freshly generated `requestId`.
+**One envelope for every response:** `status` (`SUCCESS` or `ERROR`), `code` (the HTTP status), `timestamp`, `requestId`, and either `data` or `error`. Each request has one `requestId`: the caller's `X-Request-ID` if it is valid (`[A-Za-z0-9-]{1,64}`), otherwise a generated UUID. It appears in the response body, the `X-Request-ID` response header and every log line written while the request is handled.
 
 **Errors are structured.** `ErrorCode` is the single source of truth. Each entry has a stable code, a message and an HTTP status:
 

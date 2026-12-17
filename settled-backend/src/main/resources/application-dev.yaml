@@ -4,9 +4,6 @@ server:
     context-path: /
 
 spring:
-  application:
-    name: settled
-
   datasource:
     url: ${POSTGRES_URL}
     username: ${POSTGRES_USERNAME}
@@ -24,7 +21,6 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
-    show-sql: true
     properties:
       hibernate:
         jdbc:
@@ -48,10 +44,13 @@ spring:
             - "[realm_access][roles]"
 
 logging:
+  structured:
+    format:
+      console: ecs
   level:
     root: INFO
     com.settled.backend: DEBUG
-    org.springframework.web: DEBUG
+    org.hibernate.SQL: DEBUG
 
 management:
   endpoints:

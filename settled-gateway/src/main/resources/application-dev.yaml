@@ -1,6 +1,4 @@
 spring:
-  application:
-    name: settled-gateway
   http:
     clients:
       connect-timeout: 2s
@@ -17,5 +15,6 @@ management:
         include: health
 
 logging:
-  pattern:
-    level: "[%X{requestId}] %5p"
+  structured:
+    format:
+      console: ecs

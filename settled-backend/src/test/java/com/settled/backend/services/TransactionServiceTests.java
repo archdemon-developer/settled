@@ -11,6 +11,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.settled.backend.enums.ErrorCode;
 import com.settled.backend.enums.PostingDirection;
 import com.settled.backend.enums.TransactionStatus;
@@ -28,8 +31,13 @@ import com.settled.backend.repositories.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -37,6 +45,7 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -54,6 +63,106 @@ public class TransactionServiceTests {
 
     @InjectMocks
     private TransactionService transactionService;
+
+    private final Logger serviceLogger = (Logger) LoggerFactory.getLogger(TransactionService.class);
+    private ListAppender<ILoggingEvent> appender;
+
+    @BeforeEach
+    public void attachAppender() {
+        appender = new ListAppender<>();
+        appender.start();
+        serviceLogger.addAppender(appender);
+    }
+
+    @AfterEach
+    public void detachAppender() {
+        serviceLogger.detachAppender(appender);
+    }
+
+    @Test
+    public void testCreateTransaction_logsOnlyTheTransactionId() {
+        UUID txnId = UUID.randomUUID();
+        CreateTransactionRequest request = CreateTransactionRequest.builder()
+                .reference("SECRET-REF-1")
+                .description("Secret description")
+                .postedAt(Instant.now())
+                .build();
+        Transaction saved = Transaction.builder()
+                .id(txnId)
+                .reference("SECRET-REF-1")
+                .description("Secret description")
+                .postedAt(Instant.now())
+                .status(TransactionStatus.DRAFT)
+                .createdAt(Instant.now())
+                .build();
+        when(transactionRepository.findByReference("SECRET-REF-1")).thenReturn(Optional.empty());
+        when(transactionRepository.save(any(Transaction.class))).thenReturn(saved);
+
+        transactionService.create(request);
+
+        assertEquals(1, appender.list.size());
+        ILoggingEvent event = appender.list.get(0);
+        assertEquals("Transaction created", event.getFormattedMessage());
+        assertEquals(Set.of("transactionId"), keyValues(event).keySet());
+        assertEquals(txnId, keyValues(event).get("transactionId"));
+    }
+
+    @Test
+    public void testMarkAsPosted_logsOnlyTheIdAndPostingCount() {
+        UUID txnId = UUID.randomUUID();
+        Transaction transaction = Transaction.builder()
+                .id(txnId)
+                .reference("TXN001")
+                .status(TransactionStatus.DRAFT)
+                .postedAt(Instant.now())
+                .createdAt(Instant.now())
+                .build();
+        Posting debit = Posting.builder()
+                .id(UUID.randomUUID())
+                .transaction(transaction)
+                .account(Account.builder().id(UUID.randomUUID()).build())
+                .amount(new BigDecimal("100.00"))
+                .direction(PostingDirection.DEBIT)
+                .createdAt(Instant.now())
+                .build();
+        Posting credit = Posting.builder()
+                .id(UUID.randomUUID())
+                .transaction(transaction)
+                .account(Account.builder().id(UUID.randomUUID()).build())
+                .amount(new BigDecimal("100.00"))
+                .direction(PostingDirection.CREDIT)
+                .createdAt(Instant.now())
+                .build();
+        when(transactionRepository.findByIdForUpdate(txnId)).thenReturn(Optional.of(transaction));
+        when(postingRepository.findByTransactionId(txnId)).thenReturn(List.of(debit, credit));
+        when(transactionRepository.save(any(Transaction.class))).thenReturn(transaction);
+
+        transactionService.markAsPosted(txnId);
+
+        assertEquals(1, appender.list.size());
+        ILoggingEvent event = appender.list.get(0);
+        assertEquals("Transaction posted", event.getFormattedMessage());
+        assertEquals(Set.of("transactionId", "postingCount"), keyValues(event).keySet());
+        assertEquals(txnId, keyValues(event).get("transactionId"));
+        assertEquals(2, keyValues(event).get("postingCount"));
+    }
+
+    @Test
+    public void testMarkAsPosted_logsNothingWhenPostingIsRejected() {
+        UUID txnId = UUID.randomUUID();
+        Transaction alreadyPosted = Transaction.builder()
+                .id(txnId)
+                .reference("TXN001")
+                .status(TransactionStatus.POSTED)
+                .postedAt(Instant.now())
+                .createdAt(Instant.now())
+                .build();
+        when(transactionRepository.findByIdForUpdate(txnId)).thenReturn(Optional.of(alreadyPosted));
+
+        assertThrows(InvalidPostingException.class, () -> transactionService.markAsPosted(txnId));
+
+        assertTrue(appender.list.isEmpty());
+    }
 
     @Test
     public void testCreateTransaction_duplicateReference() {
@@ -387,5 +496,9 @@ public class TransactionServiceTests {
         verify(transactionRepository, times(1)).findByIdForUpdate(txnId);
         verify(postingRepository, times(1)).findByTransactionId(txnId);
         verify(transactionRepository, never()).save(any());
+    }
+
+    private static Map<String, Object> keyValues(ILoggingEvent event) {
+        return event.getKeyValuePairs().stream().collect(Collectors.toMap(kv -> kv.key, kv -> kv.value));
     }
 }

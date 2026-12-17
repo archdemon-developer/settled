@@ -12,10 +12,13 @@ import com.settled.backend.exceptions.DuplicateResourceException;
 import com.settled.backend.exceptions.ResourceNotFoundException;
 import com.settled.backend.models.ResponseWrapper;
 import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -32,6 +35,29 @@ public class GlobalExceptionHandlerTests {
     @BeforeEach
     public void setUp() {
         globalExceptionHandler = new GlobalExceptionHandler();
+    }
+
+    @AfterEach
+    void clearMdc() {
+        MDC.clear();
+    }
+
+    @Test
+    void shouldUseRequestIdFromMdc() {
+        MDC.put("requestId", "req-from-mdc");
+
+        ResponseEntity<ResponseWrapper<?>> response =
+                globalExceptionHandler.handleGenericException(new RuntimeException("boom"));
+
+        assertEquals("req-from-mdc", response.getBody().getRequestId());
+    }
+
+    @Test
+    void shouldGenerateRequestIdWhenMdcIsEmpty() {
+        ResponseEntity<ResponseWrapper<?>> response =
+                globalExceptionHandler.handleGenericException(new RuntimeException("boom"));
+
+        assertNotNull(UUID.fromString(response.getBody().getRequestId()));
     }
 
     @Test

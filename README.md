@@ -390,6 +390,28 @@ Money amounts are sent and returned as JSON strings (`"100.00"`), never numbers,
 
 ---
 
+### Logging
+
+Both services write one JSON object per line to the console (Spring Boot's ECS format, set with `logging.structured.format.console` in `application.yaml`), in every profile. Each line carries `service.name`, `log.level` and `message`, and while a request is being handled it also carries `requestId`.
+
+**Request IDs.** Every request has one ID. The ledger keeps the caller's `X-Request-ID` if it matches `[A-Za-z0-9-]{1,64}` and otherwise generates a UUID. The same ID appears in the response header, in the `requestId` field of the response body (success and error, 401 and 403 included) and in every log line written while the request is handled. The gateway forwards the header, so one ID follows a call through both services.
+
+**What each level may contain.**
+
+| Tier       | Where                              | What                                                                                                         |
+| ---------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Never      | any level                          | `Authorization` headers, tokens, request or response bodies, posting amounts, secrets                        |
+| DEBUG only | dev, or briefly during an incident | the raw request path and query string, SQL statements (`org.hibernate.SQL`)                                  |
+| INFO       | every environment                  | method, route template, status and duration; business events with ids only (`transactionId`, `postingCount`) |
+
+Never turn on `org.hibernate.orm.jdbc.bind`: it prints bound values, which include money amounts.
+
+**Writing log lines.** Use `@Slf4j` and the fluent API so values become JSON fields instead of text, for example `log.atInfo().addKeyValue("transactionId", id).log("Transaction created")`. Use camelCase keys, put ids in fields and not in the message, and keep client-supplied text (references, descriptions) out of INFO.
+
+**Levels.** Levels are set in `application-*.yaml` under `logging.level`, or with an environment variable such as `LOGGING_LEVEL_COM_SETTLED_BACKEND=DEBUG`. A profile that sets nothing logs at INFO. The ledger writes one INFO line per request (health checks excluded); the gateway does not yet.
+
+---
+
 ## Development
 
 ### Backend
