@@ -12,11 +12,11 @@ class BaseConfigurationTests {
 
     private final PropertySource<?> base = load();
 
-        @Test
+    @Test
     void noProfileIsActiveByDefault() {
         assertThat(base.getProperty("spring.profiles.active")).isNull();
     }
-    
+
     @Test
     void datasourceComesFromEnvironment() {
         assertThat(base.getProperty("spring.datasource.url")).isEqualTo("${POSTGRES_URL}");
