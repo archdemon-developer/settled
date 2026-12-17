@@ -1,6 +1,4 @@
 spring:
-  application:
-    name: settled-gateway
   http:
     clients:
       connect-timeout: 2s
@@ -17,5 +15,8 @@ management:
         include: health
 
 logging:
+  structured:
+    format:
+      console: ""
   pattern:
-    level: "[%X{requestId}] %5p"
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{requestId:-}] %logger{20} - %msg %kvp%n"

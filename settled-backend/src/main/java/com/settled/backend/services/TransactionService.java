@@ -22,10 +22,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TransactionService {
@@ -51,6 +53,7 @@ public class TransactionService {
                 .build();
 
         Transaction saved = transactionRepository.save(transaction);
+        log.atInfo().addKeyValue("transactionId", saved.getId()).log("Transaction created");
         return MapperUtil.toTransactionDetailResponse(saved, new ArrayList<>());
     }
 
@@ -87,6 +90,10 @@ public class TransactionService {
 
         transaction.setStatus(TransactionStatus.POSTED);
         Transaction saved = transactionRepository.save(transaction);
+        log.atInfo()
+                .addKeyValue("transactionId", saved.getId())
+                .addKeyValue("postingCount", postings.size())
+                .log("Transaction posted");
         return MapperUtil.toTransactionDetailResponse(saved, postings);
     }
 

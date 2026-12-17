@@ -3,12 +3,14 @@ package com.settled.backend.models;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.settled.backend.constants.DateTimeFormats;
+import com.settled.backend.filters.RequestIdFilter;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.slf4j.MDC;
 
 @Data
 @Builder
@@ -42,7 +44,7 @@ public class ResponseWrapper<T> {
                 .status(SUCCESS_STATUS)
                 .code(code)
                 .timestamp(Instant.now())
-                .requestId(UUID.randomUUID().toString())
+                .requestId(currentRequestId())
                 .data(data)
                 .paginationInfo(paginationInfo)
                 .build();
@@ -53,8 +55,13 @@ public class ResponseWrapper<T> {
                 .status(ERROR)
                 .code(code)
                 .timestamp(Instant.now())
-                .requestId(UUID.randomUUID().toString())
+                .requestId(currentRequestId())
                 .error(error)
                 .build();
+    }
+
+    private static String currentRequestId() {
+        String requestId = MDC.get(RequestIdFilter.MDC_KEY);
+        return requestId != null ? requestId : UUID.randomUUID().toString();
     }
 }

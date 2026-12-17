@@ -1,9 +1,16 @@
 spring:
   profiles:
     active: dev
+  application:
+    name: settled-backend
 
 springdoc:
   api-docs:
     enabled: false
   swagger-ui:
     enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs

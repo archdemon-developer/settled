@@ -10,7 +10,7 @@ Lists also have to stay usable as the data grows, so list endpoints need a singl
 
 ## Decision
 
-**One envelope for every response:** `status` (`SUCCESS` or `ERROR`), `code` (the HTTP status), `timestamp`, `requestId`, and either `data` or `error`. Each response gets its own freshly generated `requestId`.
+**One envelope for every response:** `status` (`SUCCESS` or `ERROR`), `code` (the HTTP status), `timestamp`, `requestId`, and either `data` or `error`. Each request has one `requestId`: the caller's `X-Request-ID` if it is valid (`[A-Za-z0-9-]{1,64}`), otherwise a generated UUID. It appears in the response body, the `X-Request-ID` response header and every log line written while the request is handled.
 
 **Errors are structured.** `ErrorCode` is the single source of truth. Each entry has a stable code, a message and an HTTP status:
 
@@ -39,7 +39,7 @@ Services throw a typed exception (`SettledException` and its subclasses `Resourc
 
 Authentication failures happen in the filter chain before MVC, so `@ControllerAdvice` never sees them, and `SecurityErrorResponder` writes the same envelope for them. Role checks are different: `@PreAuthorize` throws `AccessDeniedException` inside the controller call, so `GlobalExceptionHandler` maps it to 403 `AUTH_002`, with its own handler ahead of the catch-all.
 
-Parser and framework messages are logged on the server and are never returned to the client.
+Parser and framework messages are never returned to the client, and are logged at DEBUG at most.
 
 **List endpoints are paginated and filterable.** `GET /accounts` and `GET /transactions` take these query parameters:
 
@@ -65,7 +65,7 @@ The response keeps the usual envelope and adds `paginationInfo`: `totalElements`
 ## Consequences
 
 - Error codes are part of the public contract. Renaming or renumbering one is a breaking change.
-- `requestId` is generated but not yet logged, so a client-reported id cannot yet be matched to a server log line. Correlating the two is a follow-up.
+- A client-reported `requestId` can be matched to every log line of that request in the gateway and the ledger (BE.1.7).
 - Some codes are defined but unused today (for example `ACC_004`, `POST_002` and `IDEM_001`) and should be removed or put to use.
 - Pagination is offset-based and runs a count query per request. That is fine at this size. Very deep pages or very large tables would call for keyset pagination.
 - Prefix filters only: there is no "contains" search. Transactions have an index for it (`idx_transactions_reference_prefix`, V5, `varchar_pattern_ops`). On 200k rows it took a reference-prefix query from 5.6 ms (sequential scan) to 0.05 ms.

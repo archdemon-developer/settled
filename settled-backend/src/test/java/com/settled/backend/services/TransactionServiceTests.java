@@ -11,6 +11,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import com.settled.backend.configuration.LogCaptor;
 import com.settled.backend.enums.ErrorCode;
 import com.settled.backend.enums.PostingDirection;
 import com.settled.backend.enums.TransactionStatus;
@@ -29,7 +31,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -54,6 +59,105 @@ public class TransactionServiceTests {
 
     @InjectMocks
     private TransactionService transactionService;
+
+    private LogCaptor logs;
+
+    @BeforeEach
+    public void captureLogs() {
+        logs = LogCaptor.of(TransactionService.class);
+    }
+
+    @AfterEach
+    public void releaseLogs() {
+        logs.close();
+    }
+
+    @Test
+    public void testCreateTransaction_logsOnlyTheTransactionId() {
+        UUID txnId = UUID.randomUUID();
+        CreateTransactionRequest request = CreateTransactionRequest.builder()
+                .reference("SECRET-REF-1")
+                .description("Secret description")
+                .postedAt(Instant.now())
+                .build();
+        Transaction saved = Transaction.builder()
+                .id(txnId)
+                .reference("SECRET-REF-1")
+                .description("Secret description")
+                .postedAt(Instant.now())
+                .status(TransactionStatus.DRAFT)
+                .createdAt(Instant.now())
+                .build();
+        when(transactionRepository.findByReference("SECRET-REF-1")).thenReturn(Optional.empty());
+        when(transactionRepository.save(any(Transaction.class))).thenReturn(saved);
+
+        transactionService.create(request);
+
+        assertEquals(1, logs.events().size());
+        ILoggingEvent event = logs.events().get(0);
+        assertEquals("Transaction created", event.getFormattedMessage());
+        assertEquals(Set.of("transactionId"), LogCaptor.keyValues(event).keySet());
+        assertEquals(txnId, LogCaptor.keyValues(event).get("transactionId"));
+    }
+
+    @Test
+    public void testMarkAsPosted_logsOnlyTheIdAndPostingCount() {
+        UUID txnId = UUID.randomUUID();
+        Transaction transaction = Transaction.builder()
+                .id(txnId)
+                .reference("TXN001")
+                .status(TransactionStatus.DRAFT)
+                .postedAt(Instant.now())
+                .createdAt(Instant.now())
+                .build();
+        Posting debit = Posting.builder()
+                .id(UUID.randomUUID())
+                .transaction(transaction)
+                .account(Account.builder().id(UUID.randomUUID()).build())
+                .amount(new BigDecimal("100.00"))
+                .direction(PostingDirection.DEBIT)
+                .createdAt(Instant.now())
+                .build();
+        Posting credit = Posting.builder()
+                .id(UUID.randomUUID())
+                .transaction(transaction)
+                .account(Account.builder().id(UUID.randomUUID()).build())
+                .amount(new BigDecimal("100.00"))
+                .direction(PostingDirection.CREDIT)
+                .createdAt(Instant.now())
+                .build();
+        when(transactionRepository.findByIdForUpdate(txnId)).thenReturn(Optional.of(transaction));
+        when(postingRepository.findByTransactionId(txnId)).thenReturn(List.of(debit, credit));
+        when(transactionRepository.save(any(Transaction.class))).thenReturn(transaction);
+
+        transactionService.markAsPosted(txnId);
+
+        assertEquals(1, logs.events().size());
+        ILoggingEvent event = logs.events().get(0);
+        assertEquals("Transaction posted", event.getFormattedMessage());
+        assertEquals(
+                Set.of("transactionId", "postingCount"),
+                LogCaptor.keyValues(event).keySet());
+        assertEquals(txnId, LogCaptor.keyValues(event).get("transactionId"));
+        assertEquals(2, LogCaptor.keyValues(event).get("postingCount"));
+    }
+
+    @Test
+    public void testMarkAsPosted_logsNothingWhenPostingIsRejected() {
+        UUID txnId = UUID.randomUUID();
+        Transaction alreadyPosted = Transaction.builder()
+                .id(txnId)
+                .reference("TXN001")
+                .status(TransactionStatus.POSTED)
+                .postedAt(Instant.now())
+                .createdAt(Instant.now())
+                .build();
+        when(transactionRepository.findByIdForUpdate(txnId)).thenReturn(Optional.of(alreadyPosted));
+
+        assertThrows(InvalidPostingException.class, () -> transactionService.markAsPosted(txnId));
+
+        assertTrue(logs.events().isEmpty());
+    }
 
     @Test
     public void testCreateTransaction_duplicateReference() {
