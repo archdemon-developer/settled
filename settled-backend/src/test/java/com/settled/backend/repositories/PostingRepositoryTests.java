@@ -1,6 +1,7 @@
 package com.settled.backend.repositories;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.settled.backend.configuration.PostgresContainerTestConfiguration;
 import com.settled.backend.enums.AccountType;
@@ -12,6 +13,7 @@ import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import org.hibernate.Hibernate;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -77,6 +79,20 @@ public class PostingRepositoryTests {
         assertEquals(2, postings.size());
         assertEquals(0, new BigDecimal("100.50").compareTo(postings.get(0).getAmount()));
         assertEquals(0, new BigDecimal("100.50").compareTo(postings.get(1).getAmount()));
+    }
+
+    @Test
+    public void testFindByTransactionId_loadsAccountsInTheSameQuery() {
+        Account cash = saveAccount("CASH");
+        Account revenue = saveAccount("REV");
+        Transaction transaction = saveTransaction("TXN001");
+        savePosting(transaction, cash, "10.00", PostingDirection.DEBIT);
+        savePosting(transaction, revenue, "10.00", PostingDirection.CREDIT);
+        entityManager.clear();
+
+        List<Posting> postings = postingRepository.findByTransactionId(transaction.getId());
+
+        assertTrue(postings.stream().allMatch(posting -> Hibernate.isInitialized(posting.getAccount())));
     }
 
     @Test

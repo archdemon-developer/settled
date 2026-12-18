@@ -16,6 +16,8 @@ servers:
   description: Local Development
 - url: https://api.settled.io
   description: Production
+security:
+- bearerAuth: []
 tags:
 - name: Transactions
   description: APIs for managing double-entry ledger transactions
@@ -549,6 +551,10 @@ components:
         accountId:
           type: string
           format: uuid
+        accountCode:
+          type: string
+        accountName:
+          type: string
         amount:
           type: number
         direction:
@@ -619,7 +625,7 @@ components:
           type: number
           description: Posting amount
           example: 1000.5
-          minimum: 0.01
+          exclusiveMinimum: 0
         direction:
           $ref: "#/components/schemas/PostingDirection"
           description: Posting direction
@@ -732,3 +738,8 @@ components:
           $ref: "#/components/schemas/ErrorDetails"
         paginationInfo:
           $ref: "#/components/schemas/PaginationInfo"
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

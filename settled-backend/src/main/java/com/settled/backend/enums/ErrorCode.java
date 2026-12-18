@@ -18,7 +18,6 @@ public enum ErrorCode {
     TRANSACTION_HAS_NO_POSTINGS("TXN_004", "Transaction has no postings", HttpStatus.UNPROCESSABLE_CONTENT),
 
     INVALID_POSTING("POST_001", "Invalid posting: debits must equal credits", HttpStatus.UNPROCESSABLE_CONTENT),
-    POSTING_AMOUNT_INVALID("POST_002", "Posting amount must be greater than zero", HttpStatus.BAD_REQUEST),
 
     IDEMPOTENCY_KEY_MISMATCH("IDEM_001", "Idempotency key already used for different transaction", HttpStatus.CONFLICT),
 
