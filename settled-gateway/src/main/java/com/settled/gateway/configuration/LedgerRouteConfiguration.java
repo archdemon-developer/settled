@@ -46,7 +46,12 @@ public class LedgerRouteConfiguration {
     @Bean
     public RouterFunction<ServerResponse> ledgerDocsRoute() {
         return route("ledger-docs")
-                .route(path("/swagger-ui.html").or(path("/swagger-ui/**")).or(path("/v3/api-docs/**")), http())
+                .route(
+                        path("/swagger-ui.html")
+                                .or(path("/swagger-ui/**"))
+                                .or(path("/v3/api-docs/**"))
+                                .or(path("/v3/api-docs.yaml")),
+                        http())
                 .before(uri(ledgerUrl))
                 .before(forwardRequestId())
                 .before(routeLabel("ledger-docs"))

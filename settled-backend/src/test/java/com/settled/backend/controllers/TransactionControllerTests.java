@@ -385,6 +385,8 @@ class TransactionControllerTests {
                 .postings(List.of(PostingResponse.builder()
                         .id(UUID.randomUUID())
                         .accountId(accountId)
+                        .accountCode("CHK001")
+                        .accountName("Main Checking")
                         .amount(new BigDecimal("100.50"))
                         .direction(PostingDirection.DEBIT)
                         .createdAt(now)
@@ -398,6 +400,8 @@ class TransactionControllerTests {
                         .with(TestAuthorities.allRoles())
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.postings[0].accountCode").value("CHK001"))
+                .andExpect(jsonPath("$.data.postings[0].accountName").value("Main Checking"))
                 .andExpect(jsonPath("$.data.postings[0].amount").value("100.50"));
     }
 }

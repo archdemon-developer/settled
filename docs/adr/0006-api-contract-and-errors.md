@@ -66,7 +66,7 @@ The response keeps the usual envelope and adds `paginationInfo`: `totalElements`
 
 - Error codes are part of the public contract. Renaming or renumbering one is a breaking change.
 - A client-reported `requestId` can be matched to every log line of that request in the gateway and the ledger (BE.1.7).
-- Some codes are defined but unused today (for example `ACC_004`, `POST_002` and `IDEM_001`) and should be removed or put to use.
+- Some codes are defined but unused today (for example `ACC_004` and `IDEM_001`) and should be removed or put to use.
 - Pagination is offset-based and runs a count query per request. That is fine at this size. Very deep pages or very large tables would call for keyset pagination.
 - Prefix filters only: there is no "contains" search. Transactions have an index for it (`idx_transactions_reference_prefix`, V5, `varchar_pattern_ops`). On 200k rows it took a reference-prefix query from 5.6 ms (sequential scan) to 0.05 ms.
 - Default list, status filter and date range queries are served by the existing `posted_at` index with an incremental sort on `id`, so no composite index was needed.

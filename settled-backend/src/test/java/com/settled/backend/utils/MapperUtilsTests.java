@@ -93,7 +93,11 @@ public class MapperUtilsTests {
         UUID accountId = UUID.randomUUID();
         Instant now = Instant.now();
 
-        Account account = Account.builder().id(accountId).code("ACC001").build();
+        Account account = Account.builder()
+                .id(accountId)
+                .code("ACC001")
+                .name("Main Checking")
+                .build();
 
         Posting posting = Posting.builder()
                 .id(postingId)
@@ -108,6 +112,8 @@ public class MapperUtilsTests {
         assertNotNull(response);
         assertEquals(postingId, response.getId());
         assertEquals(accountId, response.getAccountId());
+        assertEquals("ACC001", response.getAccountCode());
+        assertEquals("Main Checking", response.getAccountName());
         assertEquals(new BigDecimal("100.0000"), response.getAmount());
         assertEquals(PostingDirection.DEBIT, response.getDirection());
         assertEquals(now, response.getCreatedAt());
@@ -127,8 +133,16 @@ public class MapperUtilsTests {
         UUID accountId2 = UUID.randomUUID();
         Instant now = Instant.now();
 
-        Account account1 = Account.builder().id(accountId1).code("ACC001").build();
-        Account account2 = Account.builder().id(accountId2).code("ACC002").build();
+        Account account1 = Account.builder()
+                .id(accountId1)
+                .code("ACC001")
+                .name("Main Checking")
+                .build();
+        Account account2 = Account.builder()
+                .id(accountId2)
+                .code("ACC002")
+                .name("Savings Account")
+                .build();
 
         Posting posting1 = Posting.builder()
                 .id(postingId1)
@@ -171,7 +185,11 @@ public class MapperUtilsTests {
                 .updatedAt(null)
                 .build();
 
-        Account account = Account.builder().id(accountId).code("ACC001").build();
+        Account account = Account.builder()
+                .id(accountId)
+                .code("ACC001")
+                .name("Main Checking")
+                .build();
 
         Posting posting = Posting.builder()
                 .id(postingId)

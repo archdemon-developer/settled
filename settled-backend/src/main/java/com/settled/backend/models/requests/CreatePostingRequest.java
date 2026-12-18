@@ -2,9 +2,9 @@ package com.settled.backend.models.requests;
 
 import com.settled.backend.enums.PostingDirection;
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
@@ -26,7 +26,7 @@ public class CreatePostingRequest {
 
     @NotNull(message = "Amount is required")
     @Digits(integer = 15, fraction = 4, message = "Amount must have at most 4 decimal places")
-    @DecimalMin(value = "0.01", message = "Amount must be greater than zero")
+    @Positive(message = "Amount must be greater than zero")
     @Schema(description = "Posting amount", example = "1000.50")
     private BigDecimal amount;
 

@@ -157,6 +157,23 @@ public class LedgerFlowIntegrationTests {
     }
 
     @Test
+    public void testAddPosting_smallestAmount_isAccepted() {
+        String checking = createAccount("CHK001", "CHECKING");
+        String transactionId = createTransaction();
+
+        client.post()
+                .uri("/api/v1/transactions/{id}/postings", transactionId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("accountId", checking, "amount", "0.0001", "direction", "DEBIT"))
+                .exchange()
+                .expectStatus()
+                .isCreated()
+                .expectBody()
+                .jsonPath("$.data.postings[0].amount")
+                .isEqualTo("0.0001");
+    }
+
+    @Test
     public void testPost_unbalancedTransaction_isRejectedAndStaysDraft() {
         String checking = createAccount("CHK001", "CHECKING");
         String savings = createAccount("SAV001", "SAVINGS");
@@ -464,6 +481,24 @@ public class LedgerFlowIntegrationTests {
                 .isEqualTo("100.0000")
                 .jsonPath("$.data.postings[1].amount")
                 .isEqualTo("100.0000");
+    }
+
+    @Test
+    public void testGetTransaction_postingsCarryAccountCodeAndName() {
+        String checking = createAccount("CHK001", "CHECKING");
+        String savings = createAccount("SAV001", "SAVINGS");
+        String transactionId = createBalancedTransaction(checking, savings);
+
+        client.get()
+                .uri("/api/v1/transactions/{id}", transactionId)
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.data.postings[?(@.accountCode == 'CHK001')].accountName")
+                .isEqualTo(List.of("CHK001"))
+                .jsonPath("$.data.postings[?(@.accountCode == 'SAV001')].accountName")
+                .isEqualTo(List.of("SAV001"));
     }
 
     @Test

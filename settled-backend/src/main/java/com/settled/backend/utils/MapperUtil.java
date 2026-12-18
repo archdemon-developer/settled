@@ -37,6 +37,8 @@ public class MapperUtil {
         return PostingResponse.builder()
                 .id(posting.getId())
                 .accountId(posting.getAccount().getId())
+                .accountCode(posting.getAccount().getCode())
+                .accountName(posting.getAccount().getName())
                 .amount(posting.getAmount().setScale(4))
                 .direction(posting.getDirection())
                 .createdAt(posting.getCreatedAt())

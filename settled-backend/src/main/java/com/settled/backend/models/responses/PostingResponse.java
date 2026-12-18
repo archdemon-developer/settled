@@ -18,6 +18,8 @@ import lombok.NoArgsConstructor;
 public class PostingResponse {
     private UUID id;
     private UUID accountId;
+    private String accountCode;
+    private String accountName;
 
     @JsonFormat(shape = JsonFormat.Shape.STRING)
     private BigDecimal amount;
